@@ -410,6 +410,23 @@ def export_animation_glb(vrm_arm, output_path: str):
     print(f"Animation GLB exported: {output_path}")
 
 
+def bvh_frame_end(action: bpy.types.Action, scene_fps: int) -> int:
+    """BVHのFrame Timeが整数FPSの小数6桁丸めに一致するとき、整数比で末尾を求める。"""
+    start, end = action.frame_range
+    if not action.fcurves or end <= start:
+        return int(end)
+
+    intervals = len(action.fcurves[0].keyframe_points) - 1
+    if intervals <= 0:
+        return int(end)
+
+    frame_time = (end - start) / (intervals * scene_fps)
+    source_fps = round(1 / frame_time)
+    if source_fps > 0 and abs(frame_time - 1 / source_fps) <= 0.0000005:
+        return int(start) + intervals * scene_fps // source_fps
+    return int(end)
+
+
 def main():
     args = parse_args()
     print("=== BVH->VRM Retargeting (v7.4) ===")
@@ -443,7 +460,7 @@ def main():
         raise RuntimeError("BVH has no animation data")
 
     frame_start = int(action.frame_range[0])
-    frame_end = int(action.frame_range[1])
+    frame_end = bvh_frame_end(action, bpy.context.scene.render.fps)
     total_frames = frame_end - frame_start + 1
     print(f"  Frames: {frame_start}-{frame_end} ({total_frames})")
 
