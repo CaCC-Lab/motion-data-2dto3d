@@ -1,5 +1,7 @@
 # Claude Code 指示書
 
+> **2026-12-15 体制変更（本リポジトリ限定）**: 旧フロー（Claude Code が実装、Cursor がテスト作成）は廃止しました。実装は Software Factory、テスト作成（独立Red）と独立QAは QA Engineer、GPU / Blender 実行検証は CEO 直轄が担当します。本書の基本ルール・禁止事項は実装担当にそのまま適用します。Claude Code 固有の手順（`/simplify` など）は Claude Code を使う場合にのみ該当します。体制の詳細は `AGENTS.md` を参照してください。
+
 ## プロジェクト概要
 
 動画から人体モーションデータを抽出し、2Dポーズ推定→データ補完・加工→3D変換を行うPythonツール。野球バッターのスイングなどの動画を入力とし、BVH/FBX/JSON形式の3Dモーションデータを出力する。AWS EC2上での本番運用を想定。
@@ -24,7 +26,7 @@
   2. design.md Refine
   3. tasks.md Update tasks
   4. 必要なら完了タスク再判定
-  5. テスト修正（Cursor）
+  5. テスト修正（QA Engineer）
   6. FLOW_LOG記録
   7. tests/変更禁止に復帰
 

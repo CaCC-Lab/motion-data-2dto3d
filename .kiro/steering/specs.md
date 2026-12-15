@@ -32,7 +32,7 @@ Kiro により以下を生成する。
 ### 禁止
 - requirements.md だけ更新して design/tasks を放置すること
 - 実装コードを正として requirements を暗黙更新すること
-- tasks.md が古いまま Cursor / Claude Code に作業を渡すこと
+- tasks.md が古いままテスト作成担当・実装担当に作業を渡すこと
 
 ## Canon TDD との接続
 
@@ -40,8 +40,8 @@ Kiro により以下を生成する。
 1. requirements.md
 2. design.md
 3. tasks.md
-4. Cursor で tests 作成
-5. Claude Code / Cloud Agent で実装
+4. QA Engineer が独立Redとして tests 作成
+5. Software Factory が実装（テスト作成とは別セッション）
 
 ### 例外時
 Spec の誤り・要件変更・テストバグ時は、必ず Spec 同期を先に行う。

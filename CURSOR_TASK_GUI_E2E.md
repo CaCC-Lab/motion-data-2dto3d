@@ -1,5 +1,7 @@
 # Cursor タスク: Gradio GUI の Playwright MCP E2E テスト作成
 
+> **アーカイブ（2026-12-15）**: 本リポジトリでは旧フローを廃止し、Devin 完結体制へ移行しました（本リポジトリ限定）。本書は当時の記録として残し、新規作業の指示には使いません。現在の体制は `AGENTS.md` を参照してください。
+
 ## 概要
 
 `src/video_motion_extraction/gui.py` の Gradio WebUI に対する E2E テストを作成してください。
