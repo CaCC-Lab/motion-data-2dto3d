@@ -19,6 +19,7 @@ v7.4リターゲティング:
 
 import argparse
 import importlib.util
+import math
 import sys
 from pathlib import Path
 
@@ -422,7 +423,12 @@ def bvh_frame_end(action: bpy.types.Action, scene_fps: int) -> int:
 
     frame_time = (end - start) / (intervals * scene_fps)
     source_fps = round(1 / frame_time)
-    if source_fps > 0 and abs(frame_time - 1 / source_fps) <= 0.0000005:
+    if source_fps <= 0:
+        return int(end)
+
+    # 出力器と同じ6桁に丸め、Blenderの単精度キー座標の誤差だけを許容する。
+    expected_end = start + intervals * scene_fps * round(1 / source_fps, 6)
+    if math.isclose(end, expected_end, rel_tol=2**-24):
         return int(start) + intervals * scene_fps // source_fps
     return int(end)
 
