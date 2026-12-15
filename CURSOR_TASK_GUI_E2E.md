@@ -1,5 +1,7 @@
 # Cursor タスク: Gradio GUI の Playwright MCP E2E テスト作成
 
+> **案件 `CACC-MOTION-HANDOFF-001` 限定の注記（2026-12-15）**: この案件では本書のフローを適用せず、Devin 完結体制で進めます（`AGENTS.md` を参照）。同じリポジトリ内の他案件・将来の別案件には一律に適用しません。
+
 ## 概要
 
 `src/video_motion_extraction/gui.py` の Gradio WebUI に対する E2E テストを作成してください。

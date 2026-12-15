@@ -66,7 +66,7 @@ class VideoExtractor:
             frames: List[np.ndarray] = []
 
             for i in range(expected_frame_count):
-                frame_idx = int(round(i * frame_interval))
+                frame_idx = min(round(i * frame_interval), total_frames - 1)
                 cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
                 ret, frame = cap.read()
                 if not ret:

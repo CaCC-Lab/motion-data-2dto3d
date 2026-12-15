@@ -23,6 +23,24 @@ COCO_JOINT_NAMES = [
     "right_ankle",     # 16
 ]
 
+# COCOには骨盤中心がないため、左右の腰と鼻を各系列の起点とする。
+COCO_HIERARCHY = {
+    "left_eye": "nose",
+    "right_eye": "nose",
+    "left_ear": "left_eye",
+    "right_ear": "right_eye",
+    "left_shoulder": "left_hip",
+    "right_shoulder": "right_hip",
+    "left_elbow": "left_shoulder",
+    "right_elbow": "right_shoulder",
+    "left_wrist": "left_elbow",
+    "right_wrist": "right_elbow",
+    "left_knee": "left_hip",
+    "right_knee": "right_hip",
+    "left_ankle": "left_knee",
+    "right_ankle": "right_knee",
+}
+
 # Human3.6M 17関節名（VideoPose3D入出力順序）
 H36M_JOINT_NAMES = [
     "Hip",         # 0
