@@ -72,6 +72,8 @@ class Pose2DSequence:
     fps: float
 
     def __post_init__(self) -> None:
+        # 補間成功・スキップの両方に同じ信頼度が付くため、内部でのみ区別する。
+        self._valid_keypoints: Optional[np.ndarray] = None
         if self.fps <= 0:
             raise ValueError(f"fps must be positive: {self.fps}")
         num_joints = len(self.joint_names)

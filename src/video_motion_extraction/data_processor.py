@@ -37,6 +37,8 @@ class DataProcessor:
         result = _deep_copy_pose_sequence(pose_data)
         num_frames = len(result.frames)
         num_joints = len(result.joint_names)
+        if result._valid_keypoints is None:
+            result._valid_keypoints = np.ones((num_frames, num_joints), dtype=bool)
 
         for joint_idx in range(num_joints):
             confidences = np.array(
@@ -49,7 +51,7 @@ class DataProcessor:
                 [result.frames[f].keypoints[joint_idx, 1] for f in range(num_frames)]
             )
 
-            valid_mask = confidences >= threshold
+            valid_mask = (confidences >= threshold) & result._valid_keypoints[:, joint_idx]
             valid_indices = np.where(valid_mask)[0]
             missing_indices = np.where(~valid_mask)[0]
 
@@ -57,6 +59,7 @@ class DataProcessor:
                 continue
 
             if len(valid_indices) < 2:
+                result._valid_keypoints[:, joint_idx] = valid_mask
                 logger.warning(
                     "interpolate_missing",
                     context={
@@ -72,6 +75,7 @@ class DataProcessor:
 
             cs_x = CubicSpline(valid_indices, keypoints_x[valid_indices])
             cs_y = CubicSpline(valid_indices, keypoints_y[valid_indices])
+            result._valid_keypoints[:, joint_idx] = True
 
             for mi in missing_indices:
                 result.frames[mi].keypoints[joint_idx, 0] = float(cs_x(mi))
@@ -111,11 +115,14 @@ class DataProcessor:
                 )
             )
 
-        return Pose2DSequence(
+        result = Pose2DSequence(
             frames=new_frames,
             joint_names=new_joint_names,
             fps=pose_data.fps,
         )
+        if pose_data._valid_keypoints is not None:
+            result._valid_keypoints = pose_data._valid_keypoints[:, keep_indices]
+        return result
 
     def smooth_trajectory(
         self, pose_data: Pose2DSequence, window_size: int = 5
@@ -155,7 +162,7 @@ class DataProcessor:
     def calculate_angular_velocity(
         self, pose_data: Pose2DSequence
     ) -> np.ndarray:
-        """角速度の算出."""
+        """角速度を算出する。欠測時の代替0と静止の0は警告でのみ区別できる。"""
         logger.step(
             "calculate_angular_velocity",
             context={"num_frames": len(pose_data.frames)},
@@ -169,6 +176,10 @@ class DataProcessor:
 
         indices = {name: i for i, name in enumerate(pose_data.joint_names)}
         points = np.asarray([frame.keypoints for frame in pose_data.frames], dtype=np.float64)
+        usable = pose_data._valid_keypoints
+        if usable is None:
+            confidence = np.asarray([frame.confidence for frame in pose_data.frames])
+            usable = confidence >= self._config.confidence_threshold
         for hierarchy in (COCO_HIERARCHY, H36M_HIERARCHY):
             for child, parent in hierarchy.items():
                 if child not in indices or parent not in indices:
@@ -176,7 +187,22 @@ class DataProcessor:
                 joint = indices[child]
                 vectors = points[:, joint] - points[:, indices[parent]]
                 valid = np.isfinite(vectors).all(axis=1) & (vectors != 0).any(axis=1)
+                valid &= usable[:, joint] & usable[:, indices[parent]]
                 pairs = valid[:-1] & valid[1:]
+                if not pairs.all():
+                    bounds = np.flatnonzero(np.diff(pairs, prepend=True, append=True))
+                    for start, end in bounds.reshape(-1, 2):
+                        logger.warning(
+                            "calculate_angular_velocity",
+                            context={
+                                "joint_name": child,
+                                "parent": parent,
+                                "start_frame": pose_data.frames[start].frame_id,
+                                "end_frame": pose_data.frames[end].frame_id,
+                                "reason": "missing_direction",
+                                "fallback": 0.0,
+                            },
+                        )
                 angles = np.arctan2(vectors[:, 1], vectors[:, 0])
                 # 境界をまたぐ角度差を補正し、秒換算した角速度も正規化する。
                 delta = _normalize_angle(np.diff(angles)[pairs])
@@ -202,8 +228,11 @@ def _deep_copy_pose_sequence(pose_data: Pose2DSequence) -> Pose2DSequence:
                 bounding_box=frame.bounding_box,
             )
         )
-    return Pose2DSequence(
+    result = Pose2DSequence(
         frames=new_frames,
         joint_names=list(pose_data.joint_names),
         fps=pose_data.fps,
     )
+    if pose_data._valid_keypoints is not None:
+        result._valid_keypoints = pose_data._valid_keypoints.copy()
+    return result
