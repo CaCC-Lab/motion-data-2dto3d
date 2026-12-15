@@ -101,7 +101,7 @@
 - この案件に限り、v7.8.3a フロー（ai4 の tmux による Claude Code / Cursor / Codex 分担）を適用せず、Cursor 担当への接続・割当を開発再開の前提にしない
 - 体制: 実装＝Software Factory、独立 Red・QA＝QA Engineer、GPU / Blender 実行検証＝CEO 直轄、台帳更新・旧フロー文書の整合＝Chief of Staff。テスト作成と実装は別セッションとし、Canon TDD・Living Spec・Spec Sync Gate は維持
 - 引継ぎ課題: 発見済みの FPS 欠落・角速度の不具合への対応、GPU / Blender 実行検証
-- 同じリポジトリ内の他案件・将来の別案件には一律に適用しない。既存の規則と過去の記録は変更せず、この案件限定の適用を追記した（`AGENTS.md`・`CLAUDE.md`・`.kiro/steering/specs.md`・本ファイル・旧フロー文書2件）。src/・tests/ は無変更
+- 同じリポジトリ内の他案件・将来の別案件には一律に適用しない。既存の規則と過去の記録は変更せず、この案件限定の適用を追記した（`AGENTS.md`・`CLAUDE.md`・`.kiro/steering/specs.md`・`tests/.cursor/BUGBOT.md`・本ファイル・旧フロー文書2件）。src/ と tests/ 配下のテストコードは無変更
 
 ---
 
