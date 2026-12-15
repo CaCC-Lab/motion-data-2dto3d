@@ -20,6 +20,7 @@ v7.4リターゲティング:
 import argparse
 import importlib.util
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 import bpy
@@ -410,6 +411,34 @@ def export_animation_glb(vrm_arm, output_path: str):
     print(f"Animation GLB exported: {output_path}")
 
 
+def bvh_frame_end(action: bpy.types.Action, scene_fps: int, path: str) -> int:
+    """BVHのFrame Timeが整数FPSの小数6桁以上の丸めに一致するとき、整数比で末尾を求める。"""
+    start, end = action.frame_range
+    if not action.fcurves or end <= start:
+        return int(end)
+
+    intervals = len(action.fcurves[0].keyframe_points) - 1
+    if intervals <= 0:
+        return int(end)
+
+    # 単精度のキー座標では近接する別の時刻が同じ値になるため、元の表記で照合する。
+    with open(path, encoding="utf-8", errors="replace") as bvh:
+        for line in bvh:
+            fields = line.lower().split()
+            if len(fields) != 3 or fields[:2] != ["frame", "time:"]:
+                continue
+            frame_time = Decimal(fields[2])
+            if not frame_time.is_finite() or frame_time <= 0:
+                break
+            source_fps = round(1 / frame_time)
+            digits = max(6, -frame_time.normalize().as_tuple().exponent)
+            # Converter3D と同じく浮動小数点の逆数を丸める（例: 640fps → 0.001563）。
+            if source_fps > 0 and frame_time == Decimal(str(round(1.0 / source_fps, digits))):
+                return int(start) + intervals * scene_fps // source_fps
+            break
+    return int(end)
+
+
 def main():
     args = parse_args()
     print("=== BVH->VRM Retargeting (v7.4) ===")
@@ -443,7 +472,7 @@ def main():
         raise RuntimeError("BVH has no animation data")
 
     frame_start = int(action.frame_range[0])
-    frame_end = int(action.frame_range[1])
+    frame_end = bvh_frame_end(action, bpy.context.scene.render.fps, args.bvh)
     total_frames = frame_end - frame_start + 1
     print(f"  Frames: {frame_start}-{frame_end} ({total_frames})")
 
