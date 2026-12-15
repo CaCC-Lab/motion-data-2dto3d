@@ -432,7 +432,8 @@ def bvh_frame_end(action: bpy.types.Action, scene_fps: int, path: str) -> int:
                 break
             source_fps = round(1 / frame_time)
             digits = max(6, -frame_time.normalize().as_tuple().exponent)
-            if source_fps > 0 and frame_time == round(Decimal(1) / source_fps, digits):
+            # Converter3D と同じく浮動小数点の逆数を丸める（例: 640fps → 0.001563）。
+            if source_fps > 0 and frame_time == Decimal(str(round(1.0 / source_fps, digits))):
                 return int(start) + intervals * scene_fps // source_fps
             break
     return int(end)
