@@ -19,8 +19,8 @@ v7.4リターゲティング:
 
 import argparse
 import importlib.util
-import math
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 import bpy
@@ -411,7 +411,7 @@ def export_animation_glb(vrm_arm, output_path: str):
     print(f"Animation GLB exported: {output_path}")
 
 
-def bvh_frame_end(action: bpy.types.Action, scene_fps: int) -> int:
+def bvh_frame_end(action: bpy.types.Action, scene_fps: int, path: str) -> int:
     """BVHのFrame Timeが整数FPSの小数6桁以上の丸めに一致するとき、整数比で末尾を求める。"""
     start, end = action.frame_range
     if not action.fcurves or end <= start:
@@ -421,16 +421,20 @@ def bvh_frame_end(action: bpy.types.Action, scene_fps: int) -> int:
     if intervals <= 0:
         return int(end)
 
-    frame_time = (end - start) / (intervals * scene_fps)
-    source_fps = round(1 / frame_time)
-    if source_fps <= 0:
-        return int(end)
-
-    # 本体の6桁と高精度BVHを区別し、各候補で単精度キー座標の誤差だけを許容する。
-    for digits in range(6, 16):
-        expected_end = start + intervals * scene_fps * round(1 / source_fps, digits)
-        if math.isclose(end, expected_end, rel_tol=2**-24):
-            return int(start) + intervals * scene_fps // source_fps
+    # 単精度のキー座標では近接する別の時刻が同じ値になるため、元の表記で照合する。
+    with open(path, encoding="utf-8", errors="replace") as bvh:
+        for line in bvh:
+            fields = line.lower().split()
+            if len(fields) != 3 or fields[:2] != ["frame", "time:"]:
+                continue
+            frame_time = Decimal(fields[2])
+            if not frame_time.is_finite() or frame_time <= 0:
+                break
+            source_fps = round(1 / frame_time)
+            digits = max(6, -frame_time.normalize().as_tuple().exponent)
+            if source_fps > 0 and frame_time == round(Decimal(1) / source_fps, digits):
+                return int(start) + intervals * scene_fps // source_fps
+            break
     return int(end)
 
 
@@ -467,7 +471,7 @@ def main():
         raise RuntimeError("BVH has no animation data")
 
     frame_start = int(action.frame_range[0])
-    frame_end = bvh_frame_end(action, bpy.context.scene.render.fps)
+    frame_end = bvh_frame_end(action, bpy.context.scene.render.fps, args.bvh)
     total_frames = frame_end - frame_start + 1
     print(f"  Frames: {frame_start}-{frame_end} ({total_frames})")
 
