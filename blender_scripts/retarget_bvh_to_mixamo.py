@@ -382,7 +382,8 @@ def main():
         raise RuntimeError("BVH has no animation data")
 
     frame_start = int(action.frame_range[0])
-    frame_end = int(action.frame_range[1])
+    # BVHのFrame Timeの丸めで最終キーが整数の直前に来ることがある。
+    frame_end = round(action.frame_range[1])
     total_frames = frame_end - frame_start + 1
     print(f"  Frames: {frame_start}-{frame_end} ({total_frames})")
 
