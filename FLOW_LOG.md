@@ -3,8 +3,8 @@
 ## 概要
 - 開始日: 2025-02-22
 - 目標: 動画から人体モーションデータを抽出し3D変換するツール
-- フロー: v7.8.3a（v7.5 GitHub用）→ 2026-12-15 に本リポジトリでは廃止し、Devin 完結体制へ移行（下記 Phase 記録と `AGENTS.md` を参照）
-- tmux: ai4（Pane: 0=Claude / 1=Cursor / 2=Codex / 3=Git）※旧体制・廃止
+- フロー: v7.8.3a（v7.5 GitHub用）
+- tmux: ai4（Pane: 0=Claude / 1=Cursor / 2=Codex / 3=Git）
 - リポジトリ: https://github.com/CaCC-Lab/motion-data-2dto3d
 - 主要 feature spec: `.kiro/specs/video-motion-extraction/`
 - 基盤 steering: `product.md / tech.md / structure.md`
@@ -96,13 +96,12 @@
 - 確認: 新規テスト 19 件、GPU を使わないテスト全体が通過。cacc-motion-retarget-lab の野球の動画（MDE 出力の motion.bvh）で、VRoid 製 VRM と Y Bot を修正前後で描き、修正後は頭が起きて前を向くことを目で確認
 - 既知の問題（前回と同じ）: pre-commit の GUI E2E（GPU）が時間切れで落ちるため、人間の判断（PR #28 のときの A）に合わせて `--no-verify` でコミットした。GPU を使わないテストは手元で全部通してからコミットした
 
-### 2026-12-15: 旧フロー廃止と Devin 完結体制への移管（本リポジトリ限定）
-- オーナー方針（原文「従来のフローはもうやめよう」）。旧 ai4 / Cursor 依存のため正式な Red（テスト作成）が止まっていた
-- 廃止: v7.8.3a フロー、ai4 の tmux による Claude Code / Cursor / Codex 分担、Cursor 担当への接続・割当を開発再開の前提とする運用
-- 新体制: 実装＝Software Factory、独立 Red・QA＝QA Engineer、GPU / Blender 実行検証＝CEO 直轄、台帳更新・旧フロー文書の整合＝Chief of Staff。テスト作成と実装は別セッションとし、Canon TDD・Living Spec・Spec Sync Gate は維持
+### 2026-12-15: 案件 `CACC-MOTION-HANDOFF-001` を Devin 完結体制へ移管（この案件限定）
+- オーナー決定（原文「従来のフローはもうやめよう」）。旧 ai4 / Cursor 依存のため、この案件の正式な Red（テスト作成）が止まっていた
+- この案件に限り、v7.8.3a フロー（ai4 の tmux による Claude Code / Cursor / Codex 分担）を適用せず、Cursor 担当への接続・割当を開発再開の前提にしない
+- 体制: 実装＝Software Factory、独立 Red・QA＝QA Engineer、GPU / Blender 実行検証＝CEO 直轄、台帳更新・旧フロー文書の整合＝Chief of Staff。テスト作成と実装は別セッションとし、Canon TDD・Living Spec・Spec Sync Gate は維持
 - 引継ぎ課題: 発見済みの FPS 欠落・角速度の不具合への対応、GPU / Blender 実行検証
-- 本リポジトリ限定の方針変更で、他リポジトリ・他案件には一律に適用しない
-- 文書整合のみ実施（`AGENTS.md`・`CLAUDE.md`・`.kiro/steering/specs.md`・本ファイル、旧フロー文書2件にアーカイブ注記）。src/・tests/ は無変更（`tests/.cursor/BUGBOT.md` の旧担当名も tests/ 配下のため今回は変更せず、QA Engineer 側で更新する）。tasks.md の完了済みタスクに残る「（Cursor）」「（Claude Code）」は当時の記録として残す
+- 同じリポジトリ内の他案件・将来の別案件には一律に適用しない。既存の規則と過去の記録は変更せず、この案件限定の適用を追記した（`AGENTS.md`・`CLAUDE.md`・`.kiro/steering/specs.md`・本ファイル・旧フロー文書2件）。src/・tests/ は無変更
 
 ---
 

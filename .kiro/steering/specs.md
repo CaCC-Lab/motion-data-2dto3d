@@ -32,7 +32,7 @@ Kiro により以下を生成する。
 ### 禁止
 - requirements.md だけ更新して design/tasks を放置すること
 - 実装コードを正として requirements を暗黙更新すること
-- tasks.md が古いままテスト作成担当・実装担当に作業を渡すこと
+- tasks.md が古いまま Cursor / Claude Code に作業を渡すこと
 
 ## Canon TDD との接続
 
@@ -40,8 +40,11 @@ Kiro により以下を生成する。
 1. requirements.md
 2. design.md
 3. tasks.md
-4. QA Engineer が独立Redとして tests 作成
-5. Software Factory が実装（テスト作成とは別セッション）
+4. Cursor で tests 作成
+5. Claude Code / Cloud Agent で実装
+
+### 案件 `CACC-MOTION-HANDOFF-001` 限定の担当（2026-12-15 追記）
+この案件に限り、4 の tests 作成は QA Engineer（独立Red）、5 の実装は Software Factory が担う（テスト作成とは別セッション）。上記の禁止事項の「Cursor / Claude Code」も同様に読み替える。同じリポジトリ内の他案件・将来の別案件は上記の既存手順に従う。
 
 ### 例外時
 Spec の誤り・要件変更・テストバグ時は、必ず Spec 同期を先に行う。

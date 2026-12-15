@@ -1,6 +1,6 @@
 # Claude Code 指示書
 
-> **2026-12-15 体制変更（本リポジトリ限定）**: 旧フロー（Claude Code が実装、Cursor がテスト作成）は廃止しました。実装は Software Factory、テスト作成（独立Red）と独立QAは QA Engineer、GPU / Blender 実行検証は CEO 直轄が担当します。本書の基本ルール・禁止事項は実装担当にそのまま適用します。Claude Code 固有の手順（`/simplify` など）は Claude Code を使う場合にのみ該当します。体制の詳細は `AGENTS.md` を参照してください。
+> **案件 `CACC-MOTION-HANDOFF-001` 限定の注記（2026-12-15）**: この案件では Claude Code（実装）/ Cursor（テスト作成）の分担を適用せず、実装は Software Factory、テスト作成（独立Red）と独立QAは QA Engineer、GPU / Blender 実行検証は CEO 直轄が担います。本書の基本ルール・禁止事項は、この案件の実装担当にそのまま適用し、「テスト修正（Cursor）」は QA Engineer と読み替えます。同じリポジトリ内の他案件・将来の別案件には一律に適用せず、本書の既存ルールに従います。詳細は `AGENTS.md` を参照してください。
 
 ## プロジェクト概要
 
@@ -26,7 +26,7 @@
   2. design.md Refine
   3. tasks.md Update tasks
   4. 必要なら完了タスク再判定
-  5. テスト修正（QA Engineer）
+  5. テスト修正（Cursor）
   6. FLOW_LOG記録
   7. tests/変更禁止に復帰
 

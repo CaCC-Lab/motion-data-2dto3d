@@ -3,12 +3,12 @@
 ## Overview
 
 このリポジトリはCanon TDD（テスト先行）で開発しています。
-tests/ は QA Engineer が独立Redとして作成し、src/ は Software Factory が実装します。
+tests/ は Cursor が作成し、src/ は Claude Code が実装します。
 Kiro Spec は Living Spec として継続的に同期します。
 
-### 開発体制（2026-12-15 変更・本リポジトリ限定）
+### 案件 `CACC-MOTION-HANDOFF-001` 限定の開発体制（2026-12-15 追記）
 
-オーナー方針（「従来のフローはもうやめよう」）により、本リポジトリでは旧フロー（ai4 の tmux で Claude Code / Cursor / Codex を分担する v7.8.3a）を廃止し、Devin で完結する体制へ移行しました。本リポジトリ限定の方針変更であり、他リポジトリ・他案件には一律に適用しません。
+オーナー決定（「従来のフローはもうやめよう」）により、案件 `CACC-MOTION-HANDOFF-001` に限り、上記の Cursor / Claude Code 分担（ai4 の tmux で Claude Code / Cursor / Codex を分担する v7.8.3a フロー）を適用せず、Devin で完結する次の体制で進めます。同じリポジトリ内の他案件・将来の別案件には一律に適用せず、それらは本書の既存ルールに従います。
 
 | 役割 | 担当 |
 |---|---|
@@ -17,9 +17,9 @@ Kiro Spec は Living Spec として継続的に同期します。
 | GPU / Blender 実行検証 | CEO 直轄 |
 | 台帳更新・旧フロー文書の整合 | Chief of Staff |
 
-- テスト作成（Red）と実装は別セッションで行い、実装担当は Spec と tests/ を無断で変更しない。
-- Cursor 担当への接続・割当を開発再開の前提にしない。
-- Canon TDD・Living Spec・Spec Sync Gate は引き続き適用する。
+- この案件では、本書の「Cursor（テスト作成）」を QA Engineer、「Claude Code（実装）」を Software Factory と読み替えます。Canon TDD・Living Spec・Spec Sync Gate と各レビュー観点はそのまま適用します。
+- テスト作成（Red）と実装は別セッションで行い、実装担当は Spec と tests/ を無断で変更しません。
+- Cursor 担当への接続・割当を、この案件の開発再開の前提にしません。
 
 ## Review guidelines
 
@@ -39,7 +39,7 @@ Kiro Spec は Living Spec として継続的に同期します。
 ### Canon TDD制約（P0）
 - tests/ディレクトリの変更は要注意フラグ
 - src/のみを修正すべきPRでtests/を変更していたらP0として報告
-- 理由: テストはQA Engineer（独立Red）の責務、実装はSoftware Factoryの責務
+- 理由: テストはCursorの責務、実装はClaude Codeの責務
 
 ### エッジケース（P1）
 - 空リスト、空文字列、None、ゼロ除算の考慮漏れ
@@ -59,8 +59,8 @@ Kiro Spec は Living Spec として継続的に同期します。
 ## Project structure
 
 ```
-src/video_motion_extraction/  # 実装コード（Software Factory担当）
-tests/                        # テストコード（QA Engineer担当、実装PRでは変更禁止）
+src/video_motion_extraction/  # 実装コード（Claude Code担当）
+tests/                        # テストコード（Cursor担当、変更禁止）
 .kiro/specs/                  # 仕様書（Kiro生成・同期）
 .kiro/steering/               # 基盤Steering（product/tech/structure）
 logs/                         # ログ出力
