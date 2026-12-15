@@ -6,6 +6,7 @@ from typing import Dict, List, Optional
 
 import numpy as np
 from scipy.ndimage import gaussian_filter
+from scipy.spatial.transform import Rotation
 
 try:
     import torch
@@ -586,6 +587,15 @@ class Converter3D:
 
         _write_joint(root, 0, is_root=True)
 
+        child_indices = {
+            joint: [name_to_idx[child] for child in children[joint]]
+            for joint in ordered_joints
+        }
+        offsets = {
+            joint: np.array([_bone_offset(child, joint) for child in children[joint]])
+            for joint in ordered_joints if children[joint]
+        }
+
         # MOTIONセクション
         lines.append("MOTION")
         lines.append(f"Frames: {len(motion_data.frames)}")
@@ -599,11 +609,17 @@ class Converter3D:
             pos = frame.positions[root_idx]
             values.extend([f"{pos[0]:.6f}", f"{pos[1]:.6f}", f"{pos[2]:.6f}"])
 
-            # 全関節の回転（ZXY Euler）
+            # BVHの回転は自身ではなく子のOFFSETに作用する。
+            world: Dict[str, Rotation] = {}
             for joint in ordered_joints:
-                idx = name_to_idx.get(joint, 0)
-                q = frame.rotations[idx]  # [w, x, y, z]
-                euler = self._quaternion_to_euler_zxy(q)
+                parent = Rotation.identity() if joint == root else world[hierarchy[joint]]
+                local = Rotation.identity()
+                if children[joint]:
+                    origin = frame.positions[name_to_idx[joint]]
+                    vectors = frame.positions[child_indices[joint]] - origin
+                    local = self._bvh_local_rotation(offsets[joint], parent.inv().apply(vectors))
+                world[joint] = parent * local
+                euler = local.as_euler("ZXY", degrees=True)
                 values.extend([f"{euler[0]:.6f}", f"{euler[1]:.6f}", f"{euler[2]:.6f}"])
 
             lines.append(" ".join(values))
@@ -652,24 +668,13 @@ class Converter3D:
         Path(output_path).write_text("\n".join(lines))
 
     @staticmethod
-    def _quaternion_to_euler_zxy(q: np.ndarray) -> np.ndarray:
-        """クォータニオン[w,x,y,z]をZXY Euler角（度）に変換."""
-        w, x, y, z = q[0], q[1], q[2], q[3]
-
-        # ZXY回転順序
-        sinx = 2.0 * (w * x + y * z)
-        cosx = 1.0 - 2.0 * (x * x + y * y)
-        rx = np.arctan2(sinx, cosx)
-
-        siny = 2.0 * (w * y - z * x)
-        siny = np.clip(siny, -1.0, 1.0)
-        ry = np.arcsin(siny)
-
-        sinz = 2.0 * (w * z + x * y)
-        cosz = 1.0 - 2.0 * (y * y + z * z)
-        rz = np.arctan2(sinz, cosz)
-
-        return np.degrees(np.array([rz, rx, ry]))
+    def _bvh_local_rotation(offsets: np.ndarray, targets: np.ndarray) -> Rotation:
+        """初期OFFSETを親座標系の子方向へ合わせる。分岐では全ての子を最小二乗で近似する。"""
+        valid = (np.linalg.norm(offsets, axis=1) > 1e-8) & (np.linalg.norm(targets, axis=1) > 1e-8)
+        if not valid.any():
+            return Rotation.identity()
+        rotation, _ = Rotation.align_vectors(targets[valid], offsets[valid])
+        return rotation
 
     def _export_fbx(self, motion_data: Motion3DData, output_path: str) -> None:
         """簡易FBX ASCII出力.
