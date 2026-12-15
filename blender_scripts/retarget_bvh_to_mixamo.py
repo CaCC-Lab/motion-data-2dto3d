@@ -381,9 +381,15 @@ def main():
     if not action:
         raise RuntimeError("BVH has no animation data")
 
-    frame_start = int(action.frame_range[0])
-    # BVHのFrame Timeの丸めで最終キーが整数の直前に来ることがある。
-    frame_end = round(action.frame_range[1])
+    start, end = action.frame_range
+    frame_start = int(start)
+    frame_end = int(end)
+    # BVHは各カーブに1サンプル1キー。Frame Timeの小数6桁の丸め誤差だけを補正する。
+    if action.fcurves:
+        intervals = len(action.fcurves[0].keyframe_points) - 1
+        tolerance = intervals * bpy.context.scene.render.fps * 0.0000005
+        if abs((end - start) - intervals) <= tolerance:
+            frame_end = frame_start + intervals
     total_frames = frame_end - frame_start + 1
     print(f"  Frames: {frame_start}-{frame_end} ({total_frames})")
 
