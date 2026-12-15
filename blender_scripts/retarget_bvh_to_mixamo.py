@@ -384,12 +384,15 @@ def main():
     start, end = action.frame_range
     frame_start = int(start)
     frame_end = int(end)
-    # BVHは各カーブに1サンプル1キー。Frame Timeの小数6桁の丸め誤差だけを補正する。
-    if action.fcurves:
+    # BVHのFrame Timeが整数FPSの小数6桁丸めと一致する場合だけ、整数比で換算する。
+    if action.fcurves and end > start:
         intervals = len(action.fcurves[0].keyframe_points) - 1
-        tolerance = intervals * bpy.context.scene.render.fps * 0.0000005
-        if abs((end - start) - intervals) <= tolerance:
-            frame_end = frame_start + intervals
+        scene_fps = bpy.context.scene.render.fps
+        source_fps = round(intervals * scene_fps / (end - start))
+        if source_fps > 0:
+            frame_time = (end - start) / (intervals * scene_fps)
+            if abs(frame_time - 1 / source_fps) <= 0.0000005:
+                frame_end = frame_start + intervals * scene_fps // source_fps
     total_frames = frame_end - frame_start + 1
     print(f"  Frames: {frame_start}-{frame_end} ({total_frames})")
 
