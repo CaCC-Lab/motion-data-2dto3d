@@ -412,7 +412,7 @@ def export_animation_glb(vrm_arm, output_path: str):
 
 
 def bvh_frame_end(action: bpy.types.Action, scene_fps: int) -> int:
-    """BVHのFrame Timeが整数FPSの小数6桁丸めに一致するとき、整数比で末尾を求める。"""
+    """BVHのFrame Timeが整数FPSの小数6桁以上の丸めに一致するとき、整数比で末尾を求める。"""
     start, end = action.frame_range
     if not action.fcurves or end <= start:
         return int(end)
@@ -426,10 +426,11 @@ def bvh_frame_end(action: bpy.types.Action, scene_fps: int) -> int:
     if source_fps <= 0:
         return int(end)
 
-    # 出力器と同じ6桁に丸め、Blenderの単精度キー座標の誤差だけを許容する。
-    expected_end = start + intervals * scene_fps * round(1 / source_fps, 6)
-    if math.isclose(end, expected_end, rel_tol=2**-24):
-        return int(start) + intervals * scene_fps // source_fps
+    # 本体の6桁と高精度BVHを区別し、各候補で単精度キー座標の誤差だけを許容する。
+    for digits in range(6, 16):
+        expected_end = start + intervals * scene_fps * round(1 / source_fps, digits)
+        if math.isclose(end, expected_end, rel_tol=2**-24):
+            return int(start) + intervals * scene_fps // source_fps
     return int(end)
 
 
