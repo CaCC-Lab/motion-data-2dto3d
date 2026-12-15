@@ -254,45 +254,32 @@ def retarget_frame(bvh_arm, target_arm, bones: dict, hips_rest_pos, frame: int):
 
     update_pose()
 
-    for side, center_j, shoulder_j, shoulder_role, arm_role in [
-        ("L", "Thorax", "LShoulder", "left_shoulder", "left_arm"),
-        ("R", "Thorax", "RShoulder", "right_shoulder", "right_arm"),
-    ]:
-        s_dir = direction(pos, center_j, shoulder_j)
-        if s_dir:
-            rot = compute_limb_rotation(target_arm, bones.get(shoulder_role, ""), s_dir)
-            set_bone_rot(target_arm, bones.get(shoulder_role), rot, frame)
-        elbow_j = "LElbow" if side == "L" else "RElbow"
-        arm_dir = direction(pos, shoulder_j, elbow_j)
-        if arm_dir:
-            rot = compute_limb_rotation(target_arm, bones.get(arm_role, ""), arm_dir)
-            set_bone_rot(target_arm, bones.get(arm_role), rot, frame)
+    # 子の回転計算で同じフレームの親行列を参照できるよう、階層ごとに評価する。
+    for layer in (
+        (
+            ("Thorax", "LShoulder", "left_shoulder"),
+            ("Thorax", "RShoulder", "right_shoulder"),
+            ("LHip", "LKnee", "left_upleg"),
+            ("RHip", "RKnee", "right_upleg"),
+        ),
+        (
+            ("LShoulder", "LElbow", "left_arm"),
+            ("RShoulder", "RElbow", "right_arm"),
+            ("LKnee", "LFoot", "left_leg"),
+            ("RKnee", "RFoot", "right_leg"),
+        ),
+        (
+            ("LElbow", "LWrist", "left_forearm"),
+            ("RElbow", "RWrist", "right_forearm"),
+        ),
+    ):
+        for parent_j, child_j, role in layer:
+            d = direction(pos, parent_j, child_j)
+            if d:
+                rot = compute_limb_rotation(target_arm, bones.get(role, ""), d)
+                set_bone_rot(target_arm, bones.get(role), rot, frame)
+        update_pose()
 
-    update_pose()
-
-    for parent_j, child_j, role in [
-        ("LHip", "LKnee", "left_upleg"),
-        ("RHip", "RKnee", "right_upleg"),
-        ("LKnee", "LFoot", "left_leg"),
-        ("RKnee", "RFoot", "right_leg"),
-    ]:
-        d = direction(pos, parent_j, child_j)
-        if d:
-            rot = compute_limb_rotation(target_arm, bones.get(role, ""), d)
-            set_bone_rot(target_arm, bones.get(role), rot, frame)
-
-    update_pose()
-
-    for parent_j, child_j, role in [
-        ("LElbow", "LWrist", "left_forearm"),
-        ("RElbow", "RWrist", "right_forearm"),
-    ]:
-        d = direction(pos, parent_j, child_j)
-        if d:
-            rot = compute_limb_rotation(target_arm, bones.get(role, ""), d)
-            set_bone_rot(target_arm, bones.get(role), rot, frame)
-
-    update_pose()
     set_bone_rot(target_arm, bones.get("left_foot"), Quaternion(), frame)
     set_bone_rot(target_arm, bones.get("right_foot"), Quaternion(), frame)
 
