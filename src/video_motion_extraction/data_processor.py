@@ -9,6 +9,7 @@ from scipy.ndimage import uniform_filter1d
 
 from video_motion_extraction import logger
 from video_motion_extraction.config import ProcessingConfig
+from video_motion_extraction.joint_mapping import COCO_HIERARCHY, H36M_HIERARCHY
 from video_motion_extraction.models import Pose2DFrame, Pose2DSequence
 
 INTERPOLATED_CONFIDENCE: float = 0.5
@@ -162,46 +163,31 @@ class DataProcessor:
         )
         num_frames = len(pose_data.frames)
         num_joints = len(pose_data.joint_names)
-        fps = pose_data.fps
-        dt = 1.0 / fps if fps > 0 else 1.0
+        velocities = np.zeros((max(num_frames - 1, 0), num_joints), dtype=np.float64)
+        if num_frames < 2:
+            return velocities
 
-        angular_velocities = np.zeros((num_frames - 1, num_joints), dtype=np.float64)
+        indices = {name: i for i, name in enumerate(pose_data.joint_names)}
+        points = np.asarray([frame.keypoints for frame in pose_data.frames], dtype=np.float64)
+        for hierarchy in (COCO_HIERARCHY, H36M_HIERARCHY):
+            for child, parent in hierarchy.items():
+                if child not in indices or parent not in indices:
+                    continue
+                joint = indices[child]
+                vectors = points[:, joint] - points[:, indices[parent]]
+                valid = np.isfinite(vectors).all(axis=1) & (vectors != 0).any(axis=1)
+                pairs = valid[:-1] & valid[1:]
+                angles = np.arctan2(vectors[:, 1], vectors[:, 0])
+                # 境界をまたぐ角度差を補正し、秒換算した角速度も正規化する。
+                delta = _normalize_angle(np.diff(angles)[pairs])
+                velocities[pairs, joint] = _normalize_angle(delta * pose_data.fps)
 
-        # 親関節マッピング（ルート関節は自身を親とする）
-        parent_idx = list(range(num_joints))  # デフォルト: 自分自身
-        # COCO/H36M共通: 関節0がルート。子→親の一般的接続を使用
-        # joint_namesから動的にマッピングするのが理想だが、
-        # 2Dデータでは親子関係が不明な場合があるため、
-        # 隣接関節との相対角度で近似する
-        for joint_idx in range(num_joints):
-            for f in range(num_frames - 1):
-                kp_curr = pose_data.frames[f].keypoints[joint_idx]
-                kp_next = pose_data.frames[f + 1].keypoints[joint_idx]
-
-                # ルート関節（parent_idx==自身）は原点基準、
-                # それ以外は親関節からの相対角度
-                p_idx = parent_idx[joint_idx]
-                parent_curr = pose_data.frames[f].keypoints[p_idx]
-                parent_next = pose_data.frames[f + 1].keypoints[p_idx]
-
-                angle_curr = np.arctan2(
-                    kp_curr[1] - parent_curr[1],
-                    kp_curr[0] - parent_curr[0],
-                )
-                angle_next = np.arctan2(
-                    kp_next[1] - parent_next[1],
-                    kp_next[0] - parent_next[0],
-                )
-
-                diff = angle_next - angle_curr
-                angular_velocities[f, joint_idx] = _normalize_angle(diff) / dt
-
-        return angular_velocities
+        return velocities
 
 
-def _normalize_angle(angle: float) -> float:
+def _normalize_angle(angle: np.ndarray) -> np.ndarray:
     """角度を -π 〜 π の範囲に正規化."""
-    return float(((angle + np.pi) % (2 * np.pi)) - np.pi)
+    return (angle + np.pi) % (2 * np.pi) - np.pi
 
 
 def _deep_copy_pose_sequence(pose_data: Pose2DSequence) -> Pose2DSequence:
