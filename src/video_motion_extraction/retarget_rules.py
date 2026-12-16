@@ -1,4 +1,4 @@
-"""リターゲットで骨を合わせる向きの決め方（要件 20）.
+"""リターゲットの末尾フレームと骨の向き（要件 20）.
 
 Blender スクリプト（`blender_scripts/retarget_bvh_to_*.py`）から使う。bpy・mathutils に依存しない。
 """
@@ -6,6 +6,7 @@ Blender スクリプト（`blender_scripts/retarget_bvh_to_*.py`）から使う�
 from __future__ import annotations
 
 import math
+from decimal import Decimal, InvalidOperation
 from typing import Mapping, Optional, Sequence, Tuple
 
 # 首の骨を合わせる向き。上ほど優先する。
@@ -13,6 +14,32 @@ from typing import Mapping, Optional, Sequence, Tuple
 NECK_DIRECTION_JOINTS: Tuple[Tuple[str, str], ...] = (("Thorax", "Head"), ("Thorax", "Nose"))
 
 _EPS = 1e-8
+
+
+def bvh_frame_end(path: str, start: float, end: float, intervals: int, scene_fps: int) -> int:
+    """元の Frame Time が整数 FPS の丸め値に一致する場合のみ末尾を換算する。"""
+    if intervals <= 0 or end <= start:
+        return int(end)
+
+    # 単精度のキー座標では区別できない時刻を BVH ヘッダーで照合する。
+    with open(path, encoding="utf-8", errors="replace") as bvh:
+        for line in bvh:
+            fields = line.lower().split()
+            if len(fields) != 3 or fields[:2] != ["frame", "time:"]:
+                continue
+            try:
+                frame_time = Decimal(fields[2])
+            except InvalidOperation:
+                break
+            if not frame_time.is_finite() or frame_time <= 0:
+                break
+            source_fps = round(1 / frame_time)
+            digits = max(6, -frame_time.normalize().as_tuple().exponent)
+            # Converter3D と同じ浮動小数点の逆数を丸める（640 fps → 0.001563）。
+            if source_fps > 0 and frame_time == Decimal(str(round(1.0 / source_fps, digits))):
+                return int(start) + intervals * scene_fps // source_fps
+            break
+    return int(end)
 
 
 def _unit(start: Sequence[float], end: Sequence[float]) -> Optional[Tuple[float, float, float]]:
