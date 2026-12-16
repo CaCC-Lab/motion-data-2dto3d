@@ -381,8 +381,10 @@ def main():
     if not action:
         raise RuntimeError("BVH has no animation data")
 
-    frame_start = int(action.frame_range[0])
-    frame_end = int(action.frame_range[1])
+    start, end = action.frame_range
+    frame_start = int(start)
+    intervals = len(action.fcurves[0].keyframe_points) - 1 if action.fcurves else 0
+    frame_end = retarget_rules.bvh_frame_end(args.bvh, start, end, intervals, bpy.context.scene.render.fps)
     total_frames = frame_end - frame_start + 1
     print(f"  Frames: {frame_start}-{frame_end} ({total_frames})")
 

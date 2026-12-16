@@ -1,4 +1,4 @@
-"""要件 20: リターゲット後の首の向き.
+"""リターゲットの末尾フレームと首の向き（要件 20）.
 
 首の骨を合わせる向きは Thorax → Head の単位ベクトル。
 Head が無い、または Thorax と同じ位置なら Thorax → Nose。
@@ -19,6 +19,33 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 from video_motion_extraction import retarget_rules as rr  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "time,samples,fps,expected",
+    [
+        ("0.007812", 2, 128, 2),
+        ("0.00781199", 2, 128, 1),
+        ("0.033333", 30, 30, 30),
+        ("0.033333001", 30, 30, 29),
+        ("0.03333333", 30, 30, 30),
+        ("0.0333", 30, 30, 29),
+        ("0.0416662", 121, 24, 120),
+        ("0.001563", 1094, 24, 41),
+        ("0.033333", 121, 24, 97),
+        ("0.033333", 30, 24, 24),
+        ("0.040000", 288, 24, 276),
+        ("0.033333", 1, 30, 1),
+        ("0.033333", 121, 30, 121),
+    ],
+)
+def test_bvh_frame_end(tmp_path: Path, time: str, samples: int, fps: int, expected: int) -> None:
+    path = tmp_path / "motion.bvh"
+    path.write_text(f"MOTION\nFrames: {samples}\nFrame Time: {time}\n", encoding="utf-8")
+    # Blender のキー座標は単精度。0.033333 と 0.033333001 は同じ座標になる。
+    end = float(np.float32(1 + (samples - 1) * fps * float(time)))
+    assert rr.bvh_frame_end(str(path), 1, end, samples - 1, fps) == expected
+
 
 # Nose の Z は Head より前。Head があるときは Nose を使わないことの確認に使う。
 _THORAX = (0.0, 1.4, 0.0)
