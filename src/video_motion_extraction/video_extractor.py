@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 from fractions import Fraction
+from pathlib import Path
 from typing import List, Optional
 
 import cv2
@@ -27,6 +28,38 @@ def _fps_ratio(fps: float) -> Fraction:
     return ratio if float(ratio) == fps else decimal
 
 
+def _check_media_data_extent(path: Path) -> None:
+    """MP4/MOV の最上位 mdat が宣言した終端より手前で切れていないか確認する。"""
+    if path.suffix.lower() not in {".mp4", ".mov"}:
+        return
+
+    try:
+        with path.open("rb") as stream:
+            length = os.fstat(stream.fileno()).st_size
+            offset = 0
+            while offset + 8 <= length:
+                stream.seek(offset)
+                header = stream.read(8)
+                size = int.from_bytes(header[:4], "big")
+                header_size = 8
+                if size == 1:
+                    extended_size = stream.read(8)
+                    if len(extended_size) != 8:
+                        return
+                    size = int.from_bytes(extended_size, "big")
+                    header_size = 16
+                # サイズ0はEOFまで。境界が不明な場合も次のボックスを推測しない。
+                if size < header_size:
+                    return
+                offset += size
+                if header[4:] == b"mdat" and offset > length:
+                    raise VideoLoadError(
+                        f"Truncated media data: {path} (mdat ends at {offset}, file size {length})"
+                    )
+    except OSError as exc:
+        raise VideoLoadError(f"Cannot check media data: {path} ({exc})") from exc
+
+
 def _check_video_integrity(path: str, duration: float) -> None:
     """OpenCV が正常な EOF と区別できない破損を、利用可能な FFmpeg で確認する。"""
     try:
@@ -47,20 +80,27 @@ def _check_video_integrity(path: str, duration: float) -> None:
         logger.warning("video_integrity_unavailable", reason=str(exc))
         return
 
-    # 入力の解析・未対応コーデック等の起動失敗と、映像の復号中の失敗を区別する。
+    # ストリーム割当後もフィルターや出力が失敗するため、入力側のデコーダを特定する。
     diagnostics = result.stderr.replace(os.fsencode(path), b"")
-    decoding = False
+    decoder = None
     for line in diagnostics.splitlines():
-        if line.startswith(b"[info] Stream mapping:"):
-            decoding = True
+        mapping = re.match(rb"\[info\]\s+Stream #\d+:\d+ -> #\d+:\d+ \((\S+) \(([^)]+)\)", line)
+        if mapping:
+            codec, implementation = mapping.groups()
+            decoder = codec if implementation == b"native" else implementation
             continue
-        error = re.match(rb"^(?:\[[^]]+\] )?\[(?:error|fatal|panic)\] (.+)", line)
+        error = re.match(rb"(?:\[([^] ]+)(?: @ [^]]+)?\] )?\[(?:error|fatal|panic)\] (.+)", line)
         if not error:
             continue
-        reason = error.group(1).lstrip(b": ")
+        source, message = error.groups()
+        reason = message.lstrip(b": ")
         # 切断は入力解析中にも報告され、FFmpeg が成功終了する場合もある。
         truncated = b"file ended prematurely" in reason.lower() or b"partial file" in reason.lower()
-        if truncated or (decoding and result.returncode > 0):
+        decode_error = decoder is not None and source == decoder
+        packet_error = reason.lower().startswith(
+            (b"corrupt input packet", b"corrupt decoded frame", b"error while decoding stream")
+        )
+        if truncated or (result.returncode > 0 and (decode_error or packet_error)):
             detail = reason[:240].decode(errors="replace")
             raise VideoLoadError(f"Video decoding failed: {path} ({detail})")
     if result.returncode:
@@ -111,6 +151,7 @@ class VideoExtractor:
             enforce_video_resource_limits(str(validated_path), duration_sec=duration)
             # 間引き時は末尾まで読まない場合もあるため、出力枚数にかかわらず確認する。
             _check_video_integrity(str(validated_path), duration)
+            _check_media_data_extent(validated_path)
 
             if target_fps is None:
                 # 可変FPSではフレーム番号でシークすると途中の画像が飛ぶため、EOFまで順に読む。
