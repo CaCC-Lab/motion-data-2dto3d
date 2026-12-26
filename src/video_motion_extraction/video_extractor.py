@@ -121,11 +121,11 @@ def _check_flv_extent(stream: BinaryIO, path: Path, length: int) -> None:
         return
 
     previous_size = 0
-    while offset + 15 <= length:
+    while offset + 8 <= length:
         stream.seek(offset)
-        # PreviousTagSize (4 bytes) とタグヘッダー (11 bytes)。
-        tag = stream.read(15)
-        if len(tag) != 15 or int.from_bytes(tag[:4], "big") != previous_size:
+        # PreviousTagSize (4) と種別 (1)・DataSize (3) だけで終端を計算できる。
+        tag = stream.read(8)
+        if len(tag) != 8 or int.from_bytes(tag[:4], "big") != previous_size:
             return
         previous_size = 11 + int.from_bytes(tag[5:8], "big")
         offset += 4 + previous_size
