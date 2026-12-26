@@ -17,6 +17,13 @@ from video_motion_extraction.validators import (
 )
 
 
+def _fps_ratio(fps: float) -> Fraction:
+    """浮動小数点に戻して一致する場合だけ、24000/1001 などの元の比を復元する。"""
+    decimal = Fraction(str(fps))
+    ratio = decimal.limit_denominator()
+    return ratio if float(ratio) == fps else decimal
+
+
 class VideoExtractor:
     """動画からフレームを抽出するクラス."""
 
@@ -61,7 +68,7 @@ class VideoExtractor:
             enforce_video_resource_limits(str(validated_path), duration_sec=duration)
 
             # 秒数を経由せず、枚数の整数境界と抽出位置の中点を正確に保つ。
-            frame_interval = Fraction(str(video_fps)) / Fraction(str(effective_fps))
+            frame_interval = _fps_ratio(video_fps) / _fps_ratio(effective_fps)
             expected_frame_count = total_frames // frame_interval
             frames: List[np.ndarray] = []
 
