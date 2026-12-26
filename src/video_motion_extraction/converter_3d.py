@@ -1,8 +1,13 @@
 """Converter3D: 2D→3D変換コンポーネント."""
 
+import errno
 import json
+import os
+import stat
+from contextlib import suppress
 from pathlib import Path
 from typing import Dict, List, Optional
+from uuid import uuid4
 
 import numpy as np
 from scipy.ndimage import gaussian_filter
@@ -29,6 +34,57 @@ from video_motion_extraction.models import (
 from video_motion_extraction.quaternion_utils import positions_to_quaternions
 from video_motion_extraction.validators import validate_output_path
 from video_motion_extraction.videopose3d_model import load_videopose3d_model
+
+
+def _write_output(output_path: str, text: str) -> None:
+    """同じディレクトリで書き込みを完了してから出力先を置換する。"""
+    created: List[Path] = []
+    temporary = None
+    try:
+        path = Path(output_path)
+        try:
+            mode = path.stat().st_mode
+        except FileNotFoundError:
+            mode = None
+        else:
+            if stat.S_ISDIR(mode):
+                raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), output_path)
+            # 親への書き込み権限だけで読み取り専用ファイルを置換しない。
+            if not stat.S_ISREG(mode) or not os.access(path, os.W_OK):
+                raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), output_path)
+
+        missing = []
+        for parent in path.parents:
+            if parent.exists():
+                break
+            missing.append(parent)
+        for parent in reversed(missing):
+            try:
+                parent.mkdir()
+            except FileExistsError:
+                if not parent.is_dir():
+                    raise
+            else:
+                created.append(parent)
+
+        candidate = path.parent / f".{uuid4().hex}.tmp"
+        fd = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if mode is not None else 0o666)
+        temporary = candidate
+        with os.fdopen(fd, "w") as stream:
+            stream.write(text)
+        if mode is not None:
+            temporary.chmod(mode & 0o777)
+        temporary.replace(path)
+        temporary = None
+        created.clear()
+    except OSError as exc:
+        raise OSError(exc.errno, exc.strerror, output_path) from exc
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+        for parent in reversed(created):
+            with suppress(OSError):
+                parent.rmdir()
 
 
 def camera_to_world(positions: np.ndarray) -> np.ndarray:
@@ -412,7 +468,7 @@ class Converter3D:
             ai_todo=["validate_path", "select_format", "write_file"],
         )
         # 出力パスのパストラバーサル検証
-        validate_output_path(output_path)
+        output_path = str(validate_output_path(output_path))
 
         fmt = format.lower()
         if fmt == "json":
@@ -440,7 +496,7 @@ class Converter3D:
                 for frame in motion_data.frames
             ],
         }
-        Path(output_path).write_text(json.dumps(payload, indent=2))
+        _write_output(output_path, json.dumps(payload, indent=2))
 
     def _export_bvh(self, motion_data: Motion3DData, output_path: str) -> None:
         hierarchy = motion_data.joint_hierarchy
@@ -518,7 +574,7 @@ class Converter3D:
 
             lines.append(" ".join(values))
 
-        Path(output_path).write_text("\n".join(lines))
+        _write_output(output_path, "\n".join(lines))
 
     def _export_bvh_hierarchical(self, motion_data: Motion3DData, output_path: str) -> None:
         """階層構造付きBVH出力."""
@@ -624,7 +680,7 @@ class Converter3D:
 
             lines.append(" ".join(values))
 
-        Path(output_path).write_text("\n".join(lines))
+        _write_output(output_path, "\n".join(lines))
 
     def _export_bvh_flat(self, motion_data: Motion3DData, output_path: str) -> None:
         """フラット構造BVH出力（既存互換）."""
@@ -665,7 +721,7 @@ class Converter3D:
                 values.extend(["0.0000", "0.0000", "0.0000"])
             lines.append(" ".join(values))
 
-        Path(output_path).write_text("\n".join(lines))
+        _write_output(output_path, "\n".join(lines))
 
     @staticmethod
     def _bvh_local_rotation(offsets: np.ndarray, targets: np.ndarray) -> Rotation:
@@ -704,4 +760,4 @@ class Converter3D:
             lines.append(f"  Frame {frame.frame_id}: {pos}")
         lines.append("}")
 
-        Path(output_path).write_text("\n".join(lines))
+        _write_output(output_path, "\n".join(lines))

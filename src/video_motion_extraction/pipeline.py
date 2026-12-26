@@ -195,9 +195,6 @@ class MotionExtractor:
                 device=self._options.device,
             )
         )
-        # パス検証をディレクトリ作成より先に行う（検証前のmkdir副作用を防止）
-        validate_output_path(output_path)
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         converter.export(motion_data, output_path, output_format)
 
 
