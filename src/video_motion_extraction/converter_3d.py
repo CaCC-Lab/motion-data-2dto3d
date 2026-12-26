@@ -31,7 +31,7 @@ from video_motion_extraction.models import (
     Motion3DFrame,
     Pose2DSequence,
 )
-from video_motion_extraction.quaternion_utils import positions_to_quaternions
+from video_motion_extraction.quaternion_utils import estimate_pelvis_rotation, positions_to_quaternions
 from video_motion_extraction.validators import validate_output_path
 from video_motion_extraction.videopose3d_model import load_videopose3d_model
 
@@ -470,6 +470,12 @@ class Converter3D:
         # 出力パスのパストラバーサル検証
         output_path = str(validate_output_path(output_path))
 
+        for frame in motion_data.frames:
+            if not np.isfinite(frame.positions).all():
+                raise ValueError(f"Non-finite joint position in frame {frame.frame_id}: {output_path}")
+            if not np.isfinite(frame.rotations).all():
+                raise ValueError(f"Non-finite joint rotation in frame {frame.frame_id}: {output_path}")
+
         fmt = format.lower()
         if fmt == "json":
             self._export_json(motion_data, output_path)
@@ -600,15 +606,25 @@ class Converter3D:
 
         _collect_order(root)
 
-        # ボーンオフセットを最初のフレームから計算
-        first_frame = motion_data.frames[0]
         name_to_idx = {name: i for i, name in enumerate(joint_names)}
+        rest = motion_data.frames[0].positions
+        # 先頭の左右股関節が重なると固定OFFSETから旋回を復元できない。
+        # 骨盤方向が得られる最初の姿勢を全身共通の基準にする。
+        if (
+            root == "Hip"
+            and {"LHip", "RHip"}.issubset(children[root])
+            and np.array_equal(rest[name_to_idx["LHip"]], rest[name_to_idx["RHip"]])
+        ):
+            for frame in motion_data.frames:
+                if estimate_pelvis_rotation(frame.positions, joint_names) is not None:
+                    rest = frame.positions
+                    break
 
         def _bone_offset(child: str, parent: str) -> np.ndarray:
             ci = name_to_idx.get(child, 0)
             pi = name_to_idx.get(parent, 0)
             # 世界座標のまま（要件 8.5）
-            return first_frame.positions[ci] - first_frame.positions[pi]
+            return rest[ci] - rest[pi]
 
         lines: List[str] = ["HIERARCHY"]
 
