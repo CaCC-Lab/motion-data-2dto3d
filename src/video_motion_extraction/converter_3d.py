@@ -470,6 +470,7 @@ class Converter3D:
         # 出力パスのパストラバーサル検証
         output_path = str(validate_output_path(output_path))
 
+        motion_data.validate_fps()
         for frame in motion_data.frames:
             if not np.isfinite(frame.positions).all():
                 raise ValueError(f"Non-finite joint position in frame {frame.frame_id}: {output_path}")
@@ -556,7 +557,7 @@ class Converter3D:
         # MOTIONセクション
         lines.append("MOTION")
         lines.append(f"Frames: {len(motion_data.frames)}")
-        frame_time = 1.0 / motion_data.fps if motion_data.fps > 0 else 0.033
+        frame_time = 1.0 / motion_data.fps
         lines.append(f"Frame Time: {frame_time:.6f}")
 
         # OFFSET=0, End Site Y方向 → bone_rest_matrix ≈ I
@@ -675,7 +676,7 @@ class Converter3D:
         # MOTIONセクション
         lines.append("MOTION")
         lines.append(f"Frames: {len(motion_data.frames)}")
-        frame_time = 1.0 / motion_data.fps if motion_data.fps > 0 else 0.033
+        frame_time = 1.0 / motion_data.fps
         lines.append(f"Frame Time: {frame_time:.6f}")
 
         for frame in motion_data.frames:
@@ -730,7 +731,7 @@ class Converter3D:
         lines.append("}")
         lines.append("MOTION")
         lines.append(f"Frames: {len(motion_data.frames)}")
-        frame_time = 1.0 / motion_data.fps if motion_data.fps > 0 else 0.033
+        frame_time = 1.0 / motion_data.fps
         lines.append(f"Frame Time: {frame_time:.6f}")
 
         for frame in motion_data.frames:
