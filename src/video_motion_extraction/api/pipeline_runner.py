@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 import cv2
 
@@ -51,37 +51,44 @@ def get_video_path(video_id: str) -> Optional[Path]:
 
 
 def get_job(job_id: str) -> Optional[JobStatusResponse]:
-    """ジョブ状態のスナップショットを取得（ロック内でコピー）."""
+    """期限内のジョブだけを返し、期限切れなら一時出力も削除する。"""
     with _jobs_lock:
-        job = _jobs.get(job_id)
-        if job is None:
-            return None
-        return job.model_copy()
+        completed_at = _job_timestamps.get(job_id)
+        if completed_at is None or time.time() - completed_at <= JOB_TTL:
+            job = _jobs.get(job_id)
+            return job.model_copy() if job else None
+        expired = _remove_job_locked(job_id)
+    _delete_job_result(expired)
+    return None
+
+
+def _remove_job_locked(job_id: str) -> Optional[JobStatusResponse]:
+    """_jobs_lock 保持中にジョブと完了時刻を取り除く。"""
+    _job_timestamps.pop(job_id, None)
+    return _jobs.pop(job_id, None)
+
+
+def _delete_job_result(job: Optional[JobStatusResponse]) -> None:
+    if job and job.result_file:
+        try:
+            Path(job.result_file).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _cleanup_expired_jobs() -> None:
     """TTL超過の完了/失敗ジョブを削除（成果物ファイルも削除）."""
     now = time.time()
-    files_to_delete: List[Path] = []
-
     with _jobs_lock:
         expired = [
             jid for jid, ts in _job_timestamps.items()
             if now - ts > JOB_TTL
         ]
-        for jid in expired:
-            job = _jobs.pop(jid, None)
-            _job_timestamps.pop(jid, None)
-            # 成果物ファイルのパスを収集（ロック外で削除）
-            if job and job.result_file:
-                files_to_delete.append(Path(job.result_file))
+        removed = [_remove_job_locked(jid) for jid in expired]
 
     # ファイルI/Oはロック外で実行
-    for f in files_to_delete:
-        try:
-            f.unlink(missing_ok=True)
-        except OSError:
-            pass
+    for job in removed:
+        _delete_job_result(job)
 
     # TTL超過のアップロード動画も削除
     expired_videos = [
