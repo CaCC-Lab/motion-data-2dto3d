@@ -471,7 +471,15 @@ class Converter3D:
         output_path = str(validate_output_path(output_path))
 
         motion_data.validate_fps()
+        if not motion_data.frames:
+            raise ValueError(f"Cannot export motion without frames: {output_path}")
+        num_joints = len(motion_data.joint_names)
         for frame in motion_data.frames:
+            if frame.positions.shape != (num_joints, 3) or frame.rotations.shape != (num_joints, 4):
+                raise ValueError(
+                    f"Invalid joint data in frame {frame.frame_id}: expected {num_joints} joints, "
+                    f"got positions {frame.positions.shape} and rotations {frame.rotations.shape}: {output_path}"
+                )
             if not np.isfinite(frame.positions).all():
                 raise ValueError(f"Non-finite joint position in frame {frame.frame_id}: {output_path}")
             if not np.isfinite(frame.rotations).all():
