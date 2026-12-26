@@ -611,22 +611,29 @@ class Converter3D:
         initial = motion_data.frames[0].positions
         rest = initial
         # 先頭の左右股関節が重なると固定OFFSETから旋回を復元できない。
-        # 骨盤方向が得られる最初の姿勢を基準にする。
+        # 左右のOFFSETが相殺しないよう、両側が有効な同一姿勢を優先する。
         if (
             root == "Hip"
             and {"LHip", "RHip"}.issubset(children[root])
             and np.array_equal(rest[name_to_idx["LHip"]], rest[name_to_idx["RHip"]])
         ):
+            hips = [name_to_idx["LHip"], name_to_idx["RHip"]]
             for frame in motion_data.frames:
-                if estimate_pelvis_rotation(frame.positions, joint_names) is not None:
-                    rest = frame.positions
+                positions = frame.positions
+                if estimate_pelvis_rotation(positions, joint_names) is None:
+                    continue
+                # 両側が揃わない系列でも、最初に推定できた向きは残す。
+                if rest is initial:
+                    rest = positions
+                if all(not np.array_equal(positions[i], positions[name_to_idx[root]]) for i in hips):
+                    rest = positions
                     break
 
         def _bone_offset(child: str, parent: str) -> np.ndarray:
             ci = name_to_idx.get(child, 0)
             pi = name_to_idx.get(parent, 0)
-            # 骨盤の代替姿勢でつぶれた骨は、先頭の有効な長さと方向を失わないようにする。
-            if rest is not initial and np.array_equal(rest[ci], rest[pi]):
+            # 左右股関節だけは別フレームのOFFSETを混ぜない。
+            if rest is not initial and child not in ("LHip", "RHip") and np.array_equal(rest[ci], rest[pi]):
                 return initial[ci] - initial[pi]
             # 世界座標のまま（要件 8.5）
             return rest[ci] - rest[pi]
