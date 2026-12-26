@@ -89,13 +89,17 @@ def _check_cluster_extent(stream: BinaryIO, path: Path, length: int) -> None:
             if segment_end == start:
                 return
             continue
+        is_cluster = element_id == b"\x1f\x43\xb6\x75"
         if size is None:
+            # 未確定長の Cluster は子要素を宣言長で飛ばし、次の Cluster 境界を探す。
+            if is_cluster and segment_end is not None and start < segment_end:
+                continue
             return
         end = start + size
         if segment_end is not None:
             if end > segment_end:
                 return
-            if element_id == b"\x1f\x43\xb6\x75" and end > length:
+            if is_cluster and end > length:
                 container = "WebM" if path.suffix.lower() == ".webm" else "MKV"
                 raise VideoLoadError(
                     f"Truncated {container}: {path} (Cluster ends at {end}, file size {length})"
