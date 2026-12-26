@@ -2,7 +2,6 @@
 
 import json
 import shutil
-import tempfile
 import threading
 import time
 import uuid
@@ -276,19 +275,14 @@ def _run_pipeline(
 
         extractor = MotionExtractor(options)
         result = extractor.process(video_path, on_progress=_on_progress)
-        motion_3d = result.motion_3d
-
-        suffix = f".{req.output_format}"
-        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix, prefix="vme_")
-        extractor.export(motion_3d, tmp.name, req.output_format)
-        tmp.close()
+        output_path = extractor.export_temp(result.motion_3d, req.output_format)
 
         _update_job(
             job_id,
             status="completed",
             progress=1.0,
             current_step="done",
-            result_file=tmp.name,
+            result_file=output_path,
         )
         _append_log(job_id, f"Done! Exported as {req.output_format}")
         _record_completion(job_id)
@@ -300,7 +294,7 @@ def _run_pipeline(
             video_path=video_path,
             filename=filename,
             req=req,
-            result_file=tmp.name,
+            result_file=output_path,
             meta_width=meta.width,
             meta_height=meta.height,
             meta_fps=meta.fps,
