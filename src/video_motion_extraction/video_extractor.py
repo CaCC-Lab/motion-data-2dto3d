@@ -72,7 +72,7 @@ def _read_ebml_header(stream: BinaryIO) -> Optional[Tuple[bytes, Optional[int]]]
     return element_id, None if size == mask else size
 
 
-def _check_mkv_extent(stream: BinaryIO, path: Path, length: int) -> None:
+def _check_cluster_extent(stream: BinaryIO, path: Path, length: int) -> None:
     """Segment 直下の明示サイズ付き Cluster のみを検査する。"""
     if stream.read(4) != b"\x1a\x45\xdf\xa3":
         return
@@ -96,8 +96,9 @@ def _check_mkv_extent(stream: BinaryIO, path: Path, length: int) -> None:
             if end > segment_end:
                 return
             if element_id == b"\x1f\x43\xb6\x75" and end > length:
+                container = "WebM" if path.suffix.lower() == ".webm" else "MKV"
                 raise VideoLoadError(
-                    f"Truncated MKV: {path} (Cluster ends at {end}, file size {length})"
+                    f"Truncated {container}: {path} (Cluster ends at {end}, file size {length})"
                 )
             if end == segment_end:
                 return
@@ -109,14 +110,14 @@ def _check_mkv_extent(stream: BinaryIO, path: Path, length: int) -> None:
 def _check_media_data_extent(path: Path) -> None:
     """映像データを含むコンテナ要素の宣言終端を確認する。"""
     suffix = path.suffix.lower()
-    if suffix not in {".avi", ".mp4", ".mov", ".mkv"}:
+    if suffix not in {".avi", ".mp4", ".mov", ".mkv", ".webm"}:
         return
 
     try:
         with path.open("rb") as stream:
             length = os.fstat(stream.fileno()).st_size
-            if suffix == ".mkv":
-                _check_mkv_extent(stream, path, length)
+            if suffix in {".mkv", ".webm"}:
+                _check_cluster_extent(stream, path, length)
                 return
             if suffix == ".avi":
                 _check_avi_extent(stream, path, length)
