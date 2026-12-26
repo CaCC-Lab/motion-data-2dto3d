@@ -694,6 +694,8 @@ class Converter3D:
             joint: np.array([_bone_offset(child, joint) for child in children[joint]])
             for joint in ordered_joints if children[joint]
         }
+        # 直下の全OFFSETがゼロなら子の方向からルート回転を推定できない。
+        use_root_rotation = root in offsets and not offsets[root].any()
 
         # MOTIONセクション
         lines.append("MOTION")
@@ -713,7 +715,12 @@ class Converter3D:
             for joint in ordered_joints:
                 parent = Rotation.identity() if joint == root else world[hierarchy[joint]]
                 local = Rotation.identity()
-                if children[joint]:
+                if joint == root and use_root_rotation:
+                    # 入力は wxyz、SciPy は xyzw。
+                    quat = frame.rotations[root_idx]
+                    if np.linalg.norm(quat) > 1e-8:
+                        local = Rotation.from_quat(np.roll(quat, -1))
+                elif children[joint]:
                     origin = frame.positions[name_to_idx[joint]]
                     vectors = frame.positions[child_indices[joint]] - origin
                     local = self._bvh_local_rotation(offsets[joint], parent.inv().apply(vectors))
