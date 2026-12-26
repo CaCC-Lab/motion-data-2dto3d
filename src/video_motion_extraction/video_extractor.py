@@ -29,13 +29,26 @@ def _fps_ratio(fps: float) -> Fraction:
 
 
 def _check_media_data_extent(path: Path) -> None:
-    """MP4/MOV の最上位 mdat が宣言した終端より手前で切れていないか確認する。"""
-    if path.suffix.lower() not in {".mp4", ".mov"}:
+    """AVI の先頭 RIFF または MP4/MOV の最上位 mdat の宣言終端を確認する。"""
+    suffix = path.suffix.lower()
+    if suffix not in {".avi", ".mp4", ".mov"}:
         return
 
     try:
         with path.open("rb") as stream:
             length = os.fstat(stream.fileno()).st_size
+            if suffix == ".avi":
+                header = stream.read(12)
+                if header[:4] != b"RIFF" or header[8:] != b"AVI ":
+                    return
+                size = int.from_bytes(header[4:8], "little")
+                # 非シーク出力の未確定長や、後続の AVIX チャンクは切断の根拠にしない。
+                if size not in (0, 0xFFFFFFFF) and size + 8 > length:
+                    raise VideoLoadError(
+                        f"Truncated AVI: {path} (RIFF ends at {size + 8}, file size {length})"
+                    )
+                return
+
             offset = 0
             while offset + 8 <= length:
                 stream.seek(offset)
