@@ -607,9 +607,10 @@ class Converter3D:
         _collect_order(root)
 
         name_to_idx = {name: i for i, name in enumerate(joint_names)}
-        rest = motion_data.frames[0].positions
+        initial = motion_data.frames[0].positions
+        rest = initial
         # 先頭の左右股関節が重なると固定OFFSETから旋回を復元できない。
-        # 骨盤方向が得られる最初の姿勢を全身共通の基準にする。
+        # 骨盤方向が得られる最初の姿勢を基準にする。
         if (
             root == "Hip"
             and {"LHip", "RHip"}.issubset(children[root])
@@ -623,6 +624,9 @@ class Converter3D:
         def _bone_offset(child: str, parent: str) -> np.ndarray:
             ci = name_to_idx.get(child, 0)
             pi = name_to_idx.get(parent, 0)
+            # 骨盤の代替姿勢でつぶれた骨は、先頭の有効な長さと方向を失わないようにする。
+            if rest is not initial and np.array_equal(rest[ci], rest[pi]):
+                return initial[ci] - initial[pi]
             # 世界座標のまま（要件 8.5）
             return rest[ci] - rest[pi]
 
