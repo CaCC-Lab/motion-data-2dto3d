@@ -5,7 +5,7 @@ import re
 import subprocess
 from fractions import Fraction
 from pathlib import Path
-from typing import BinaryIO, List, Optional
+from typing import BinaryIO, List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -52,15 +52,72 @@ def _check_avi_extent(stream: BinaryIO, path: Path, length: int) -> None:
         offset = end + size % 2
 
 
+def _read_ebml_header(stream: BinaryIO) -> Optional[Tuple[bytes, Optional[int]]]:
+    """EBML の要素 ID とデータ長を読み取る。全ビットが1のサイズ値は未確定。"""
+    first = stream.read(1)
+    if not first or first[0] < 0x10:
+        return None
+    id_width = 9 - first[0].bit_length()
+    element_id = first + stream.read(id_width - 1)
+    first = stream.read(1)
+    if not first or not first[0]:
+        return None
+    width = 9 - first[0].bit_length()
+    encoded = first + stream.read(width - 1)
+    if len(encoded) != width:
+        return None
+    # ID と異なり、サイズからは幅を示す先頭のマーカービットを除く。
+    mask = (1 << (7 * width)) - 1
+    size = int.from_bytes(encoded, "big") & mask
+    return element_id, None if size == mask else size
+
+
+def _check_mkv_extent(stream: BinaryIO, path: Path, length: int) -> None:
+    """Segment 直下の明示サイズ付き Cluster のみを検査する。"""
+    if stream.read(4) != b"\x1a\x45\xdf\xa3":
+        return
+    stream.seek(0)
+    segment_end = None
+    while stream.tell() < length:
+        header = _read_ebml_header(stream)
+        if header is None:
+            return
+        element_id, size = header
+        start = stream.tell()
+        if segment_end is None and element_id == b"\x18\x53\x80\x67":
+            segment_end = float("inf") if size is None else start + size
+            if segment_end == start:
+                return
+            continue
+        if size is None:
+            return
+        end = start + size
+        if segment_end is not None:
+            if end > segment_end:
+                return
+            if element_id == b"\x1f\x43\xb6\x75" and end > length:
+                raise VideoLoadError(
+                    f"Truncated MKV: {path} (Cluster ends at {end}, file size {length})"
+                )
+            if end == segment_end:
+                return
+        if end >= length:
+            return
+        stream.seek(end)
+
+
 def _check_media_data_extent(path: Path) -> None:
-    """AVI の RIFF または MP4/MOV の最上位 mdat の宣言終端を確認する。"""
+    """映像データを含むコンテナ要素の宣言終端を確認する。"""
     suffix = path.suffix.lower()
-    if suffix not in {".avi", ".mp4", ".mov"}:
+    if suffix not in {".avi", ".mp4", ".mov", ".mkv"}:
         return
 
     try:
         with path.open("rb") as stream:
             length = os.fstat(stream.fileno()).st_size
+            if suffix == ".mkv":
+                _check_mkv_extent(stream, path, length)
+                return
             if suffix == ".avi":
                 _check_avi_extent(stream, path, length)
                 return
