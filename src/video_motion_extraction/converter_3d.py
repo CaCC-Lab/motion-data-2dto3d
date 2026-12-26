@@ -633,8 +633,15 @@ class Converter3D:
             ci = name_to_idx.get(child, 0)
             pi = name_to_idx.get(parent, 0)
             # 左右股関節だけは別フレームのOFFSETを混ぜない。
-            if rest is not initial and child not in ("LHip", "RHip") and np.array_equal(rest[ci], rest[pi]):
-                return initial[ci] - initial[pi]
+            if (
+                rest is not initial
+                and child not in ("LHip", "RHip")
+                and np.array_equal(rest[ci], rest[pi])
+            ):
+                for frame in motion_data.frames:
+                    positions = frame.positions
+                    if not np.array_equal(positions[ci], positions[pi]):
+                        return positions[ci] - positions[pi]
             # 世界座標のまま（要件 8.5）
             return rest[ci] - rest[pi]
 
