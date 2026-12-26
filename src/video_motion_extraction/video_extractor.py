@@ -1,6 +1,7 @@
 """VideoExtractor: 動画フレーム抽出コンポーネント."""
 
 import os
+import re
 import subprocess
 from fractions import Fraction
 from typing import List, Optional
@@ -31,7 +32,8 @@ def _check_video_integrity(path: str, duration: float) -> None:
     try:
         result = subprocess.run(
             [
-                "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-err_detect", "explode",
+                "ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-v", "level+info",
+                "-xerror", "-err_detect", "explode",
                 "-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,avi,flv",
                 "-an", "-sn", "-dn", "-i", path, "-map", "0:v:0", "-vsync", "0",
                 "-f", "null", "-",
@@ -45,25 +47,20 @@ def _check_video_integrity(path: str, duration: float) -> None:
         logger.warning("video_integrity_unavailable", reason=str(exc))
         return
 
-    # 途中切断でも終了値が 0 の場合があり、逆に未対応コーデックでも非 0 になる。
-    diagnostics = result.stderr.replace(os.fsencode(path), b"").lower()
-    for reason in (
-        b"corrupt input packet",
-        b"corrupt decoded frame",
-        b"partial file",
-        b"file ended prematurely",
-        b"invalid nal unit size",
-        b"error splitting the input into nal units",
-        b"no jpeg data found in image",
-        b"huffman table decode error",
-        b"error while decoding stream",
-        b"invalid data found when processing input",
-    ):
-        if reason in diagnostics:
-            raise VideoLoadError(f"Corrupt video: {path} ({reason.decode()})")
+    # 入力の解析・未対応コーデック等の起動失敗と、映像の復号中の失敗を区別する。
+    diagnostics = result.stderr.replace(os.fsencode(path), b"")
+    _, _, decoding = diagnostics.partition(b"[info] Stream mapping:")
+    for line in decoding.splitlines():
+        error = re.match(rb"^(?:\[[^]]+\] )?\[(?:error|fatal|panic)\] (.+)", line)
+        if not error:
+            continue
+        reason = error.group(1).lstrip(b": ")
+        # コンテナの途中切断は FFmpeg が成功終了する場合もある。
+        truncated = b"file ended prematurely" in reason.lower() or b"partial file" in reason.lower()
+        if result.returncode > 0 or truncated:
+            detail = reason[:240].decode(errors="replace")
+            raise VideoLoadError(f"Video decoding failed: {path} ({detail})")
     if result.returncode:
-        if any(line.startswith(b"[mjpeg @") and b"] overread " in line for line in diagnostics.splitlines()):
-            raise VideoLoadError(f"Corrupt video: {path} (MJPEG decoder overread)")
         logger.warning("video_integrity_inconclusive", path=path, returncode=result.returncode)
 
 
