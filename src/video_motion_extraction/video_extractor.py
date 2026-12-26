@@ -1,6 +1,6 @@
 """VideoExtractor: 動画フレーム抽出コンポーネント."""
 
-import math
+from fractions import Fraction
 from typing import List, Optional
 
 import cv2
@@ -60,9 +60,9 @@ class VideoExtractor:
             # リソース上限チェック（ファイルサイズ・動画長）
             enforce_video_resource_limits(str(validated_path), duration_sec=duration)
 
-            expected_frame_count = int(math.floor(duration * effective_fps))
-
-            frame_interval = video_fps / effective_fps
+            # 秒数を経由せず、枚数の整数境界と抽出位置の中点を正確に保つ。
+            frame_interval = Fraction(str(video_fps)) / Fraction(str(effective_fps))
+            expected_frame_count = total_frames // frame_interval
             frames: List[np.ndarray] = []
 
             for i in range(expected_frame_count):
