@@ -97,15 +97,17 @@ class VideoExtractor:
         frame_interval = _fps_ratio(video_fps) / _fps_ratio(effective_fps)
         expected_frame_count = total_frames // frame_interval
         frames: List[np.ndarray] = []
-        previous_idx = None
+        previous_idx = -1
 
         for i in range(expected_frame_count):
             frame_idx = min(round(i * frame_interval), total_frames - 1)
-            # 末尾の同一フレームへの再シークは成功しても読み出せない場合がある。
             if frame_idx == previous_idx:
                 frames.append(frames[-1].copy())
                 continue
-            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+            # 可変FPSでのシークずれを避け、間引くフレームも順に進める。
+            for _ in range(previous_idx + 1, frame_idx):
+                if not cap.grab():
+                    return frames
             ret, frame = cap.read()
             if not ret:
                 break
