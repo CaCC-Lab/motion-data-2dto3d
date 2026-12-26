@@ -1,5 +1,7 @@
 """VideoExtractor: 動画フレーム抽出コンポーネント."""
 
+import os
+import subprocess
 from fractions import Fraction
 from typing import List, Optional
 
@@ -22,6 +24,43 @@ def _fps_ratio(fps: float) -> Fraction:
     decimal = Fraction(str(fps))
     ratio = decimal.limit_denominator()
     return ratio if float(ratio) == fps else decimal
+
+
+def _check_video_integrity(path: str, duration: float) -> None:
+    """OpenCV が正常な EOF と区別できない破損を、利用可能な FFmpeg で確認する。"""
+    try:
+        result = subprocess.run(
+            [
+                "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-err_detect", "explode",
+                "-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,avi,flv",
+                "-an", "-sn", "-dn", "-i", path, "-map", "0:v:0", "-vsync", "0",
+                "-f", "null", "-",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=max(10, duration),
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.warning("video_integrity_unavailable", reason=str(exc))
+        return
+
+    # 途中切断でも終了値が 0 の場合があり、逆に未対応コーデックでも非 0 になる。
+    diagnostics = result.stderr.replace(os.fsencode(path), b"").lower()
+    for reason in (
+        b"corrupt input packet",
+        b"corrupt decoded frame",
+        b"partial file",
+        b"file ended prematurely",
+        b"invalid nal unit size",
+        b"error splitting the input into nal units",
+        b"error while decoding stream",
+        b"invalid data found when processing input",
+    ):
+        if reason in diagnostics:
+            raise VideoLoadError(f"Corrupt video: {path} ({reason.decode()})")
+    if result.returncode:
+        logger.warning("video_integrity_inconclusive", path=path, returncode=result.returncode)
 
 
 class VideoExtractor:
@@ -66,6 +105,8 @@ class VideoExtractor:
 
             # リソース上限チェック（ファイルサイズ・動画長）
             enforce_video_resource_limits(str(validated_path), duration_sec=duration)
+            # 間引き時は末尾まで読まない場合もあるため、出力枚数にかかわらず確認する。
+            _check_video_integrity(str(validated_path), duration)
 
             if target_fps is None:
                 # 可変FPSではフレーム番号でシークすると途中の画像が飛ぶため、EOFまで順に読む。
