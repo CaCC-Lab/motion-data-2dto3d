@@ -54,12 +54,16 @@ def _check_video_integrity(path: str, duration: float) -> None:
         b"file ended prematurely",
         b"invalid nal unit size",
         b"error splitting the input into nal units",
+        b"no jpeg data found in image",
+        b"huffman table decode error",
         b"error while decoding stream",
         b"invalid data found when processing input",
     ):
         if reason in diagnostics:
             raise VideoLoadError(f"Corrupt video: {path} ({reason.decode()})")
     if result.returncode:
+        if any(line.startswith(b"[mjpeg @") and b"] overread " in line for line in diagnostics.splitlines()):
+            raise VideoLoadError(f"Corrupt video: {path} (MJPEG decoder overread)")
         logger.warning("video_integrity_inconclusive", path=path, returncode=result.returncode)
 
 
