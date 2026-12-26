@@ -1,6 +1,6 @@
 """VideoExtractor: 動画フレーム抽出コンポーネント."""
 
-import math
+from fractions import Fraction
 from typing import List, Optional
 
 import cv2
@@ -15,6 +15,13 @@ from video_motion_extraction.validators import (
     validate_video_format,
     validate_video_path,
 )
+
+
+def _fps_ratio(fps: float) -> Fraction:
+    """浮動小数点に戻して一致する場合だけ、24000/1001 などの元の比を復元する。"""
+    decimal = Fraction(str(fps))
+    ratio = decimal.limit_denominator()
+    return ratio if float(ratio) == fps else decimal
 
 
 class VideoExtractor:
@@ -60,18 +67,24 @@ class VideoExtractor:
             # リソース上限チェック（ファイルサイズ・動画長）
             enforce_video_resource_limits(str(validated_path), duration_sec=duration)
 
-            expected_frame_count = int(math.floor(duration * effective_fps))
-
-            frame_interval = video_fps / effective_fps
+            # 秒数を経由せず、枚数の整数境界と抽出位置の中点を正確に保つ。
+            frame_interval = _fps_ratio(video_fps) / _fps_ratio(effective_fps)
+            expected_frame_count = total_frames // frame_interval
             frames: List[np.ndarray] = []
+            previous_idx = None
 
             for i in range(expected_frame_count):
                 frame_idx = min(round(i * frame_interval), total_frames - 1)
+                # 末尾の同一フレームへの再シークは成功しても読み出せない場合がある。
+                if frame_idx == previous_idx:
+                    frames.append(frames[-1].copy())
+                    continue
                 cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
                 ret, frame = cap.read()
                 if not ret:
                     break
                 frames.append(self._downscale_if_needed(frame))
+                previous_idx = frame_idx
 
             if not frames:
                 raise VideoLoadError(f"No frames extracted from: {video_path}")
