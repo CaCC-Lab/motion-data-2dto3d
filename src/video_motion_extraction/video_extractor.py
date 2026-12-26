@@ -67,24 +67,16 @@ class VideoExtractor:
             # リソース上限チェック（ファイルサイズ・動画長）
             enforce_video_resource_limits(str(validated_path), duration_sec=duration)
 
-            # 秒数を経由せず、枚数の整数境界と抽出位置の中点を正確に保つ。
-            frame_interval = _fps_ratio(video_fps) / _fps_ratio(effective_fps)
-            expected_frame_count = total_frames // frame_interval
-            frames: List[np.ndarray] = []
-            previous_idx = None
-
-            for i in range(expected_frame_count):
-                frame_idx = min(round(i * frame_interval), total_frames - 1)
-                # 末尾の同一フレームへの再シークは成功しても読み出せない場合がある。
-                if frame_idx == previous_idx:
-                    frames.append(frames[-1].copy())
-                    continue
-                cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
-                ret, frame = cap.read()
-                if not ret:
-                    break
-                frames.append(self._downscale_if_needed(frame))
-                previous_idx = frame_idx
+            if target_fps is None:
+                # 可変FPSではフレーム番号でシークすると途中の画像が飛ぶため、EOFまで順に読む。
+                frames = []
+                while True:
+                    ret, frame = cap.read()
+                    if not ret:
+                        break
+                    frames.append(self._downscale_if_needed(frame))
+            else:
+                frames = self._read_at_fps(cap, total_frames, video_fps, effective_fps)
 
             if not frames:
                 raise VideoLoadError(f"No frames extracted from: {video_path}")
@@ -97,6 +89,29 @@ class VideoExtractor:
             return frames
         finally:
             cap.release()
+
+    def _read_at_fps(
+        self, cap: cv2.VideoCapture, total_frames: int, video_fps: float, effective_fps: float
+    ) -> List[np.ndarray]:
+        # 秒数を経由せず、枚数の整数境界と抽出位置の中点を正確に保つ。
+        frame_interval = _fps_ratio(video_fps) / _fps_ratio(effective_fps)
+        expected_frame_count = total_frames // frame_interval
+        frames: List[np.ndarray] = []
+        previous_idx = None
+
+        for i in range(expected_frame_count):
+            frame_idx = min(round(i * frame_interval), total_frames - 1)
+            # 末尾の同一フレームへの再シークは成功しても読み出せない場合がある。
+            if frame_idx == previous_idx:
+                frames.append(frames[-1].copy())
+                continue
+            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+            ret, frame = cap.read()
+            if not ret:
+                break
+            frames.append(self._downscale_if_needed(frame))
+            previous_idx = frame_idx
+        return frames
 
     def _downscale_if_needed(self, frame: np.ndarray) -> np.ndarray:
         """長辺が max_resolution を超えるフレームをアスペクト比維持で縮小."""
