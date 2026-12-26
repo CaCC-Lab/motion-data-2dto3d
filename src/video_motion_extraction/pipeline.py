@@ -6,6 +6,8 @@ CLI / Gradio GUI / FastAPI の3つのエントリポイントから共通利用�
 
 import json
 import os
+import tempfile
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, List, Optional
@@ -195,10 +197,17 @@ class MotionExtractor:
                 device=self._options.device,
             )
         )
-        # パス検証をディレクトリ作成より先に行う（検証前のmkdir副作用を防止）
-        validate_output_path(output_path)
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         converter.export(motion_data, output_path, output_format)
+
+    def export_temp(self, motion_data: Motion3DData, output_format: str) -> str:
+        """ダウンロード用の一時ファイルを出力し、成功時のみ呼び出し側に渡す。"""
+        with ExitStack() as cleanup:
+            # Windows でも置換できるよう、予約したファイルは書き出し前に閉じる。
+            with tempfile.NamedTemporaryFile(delete=False, suffix=f".{output_format}", prefix="vme_") as tmp:
+                cleanup.callback(Path(tmp.name).unlink, missing_ok=True)
+            self.export(motion_data, tmp.name, output_format)
+            cleanup.pop_all()
+            return tmp.name
 
 
 def export_angular_velocity(

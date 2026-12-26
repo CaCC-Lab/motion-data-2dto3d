@@ -1,6 +1,6 @@
 """PoseEstimator: 2Dポーズ推定コンポーネント."""
 
-from typing import List, Optional
+from typing import Iterator, List, Optional
 
 import numpy as np
 
@@ -92,15 +92,29 @@ class PoseEstimator:
         )
         self._fps = fps if fps > 0 else 30.0
 
-        # フレーム数保存: 未検出フレームも保持し、信頼度0でマーク
-        # valid_indicesは推論対象、missing_indicesは後で信頼度0で埋める
-        valid_indices: List[int] = []
-        consecutive_failures = 0
+        return gpu_manager.run_with_batch_retry(
+            lambda bs: self._infer_batch(frames, bs),
+            batch_size,
+        )
 
-        for i, frame in enumerate(frames):
-            persons = self.detect_person(frame)
-            if persons:
-                valid_indices.append(i)
+    def _infer_batch(
+        self, frames: List[np.ndarray], batch_size: int
+    ) -> Pose2DSequence:
+        """事前検出と推論の未検出を元のフレーム順で判定する。"""
+        detected = [bool(self.detect_person(frame)) for frame in frames]
+        valid_frames = [frame for frame, found in zip(frames, detected) if found]
+        if self._model_available:
+            poses = self._infer_batch_real(valid_frames, batch_size)
+        else:
+            poses = iter(self._infer_batch_stub(valid_frames, batch_size).frames)
+
+        pose_frames: List[Pose2DFrame] = []
+        consecutive_failures = 0
+        num_joints = len(self._joint_names)
+        for i, found in enumerate(detected):
+            pose = next(poses) if found else None
+            if pose is not None:
+                pose.frame_id = i
                 consecutive_failures = 0
             else:
                 consecutive_failures += 1
@@ -119,95 +133,49 @@ class PoseEstimator:
                     raise RuntimeError(
                         f"Person detection failed for {consecutive_failures} consecutive frames"
                     )
+                pose = Pose2DFrame(
+                    frame_id=i,
+                    keypoints=np.zeros((num_joints, 2), dtype=np.float32),
+                    confidence=np.zeros(num_joints, dtype=np.float32),
+                    bounding_box=None,
+                )
+            pose_frames.append(pose)
 
-        if not valid_indices:
+        if not valid_frames:
             raise RuntimeError("No persons detected in any frame")
 
-        valid_frames = [frames[i] for i in valid_indices]
-
-        result = gpu_manager.run_with_batch_retry(
-            lambda bs: self._infer_batch(valid_frames, bs),
-            batch_size,
-        )
-        # フレーム数保存: 未検出フレームを信頼度0で挿入
-        if len(result.frames) < len(frames):
-            result = self._fill_missing_frames(result, valid_indices, len(frames))
-        return result
-
-    @staticmethod
-    def _fill_missing_frames(
-        result: Pose2DSequence,
-        valid_indices: List[int],
-        total_frames: int,
-    ) -> Pose2DSequence:
-        """未検出フレームを信頼度0のダミーデータで埋めてフレーム数を保存."""
-        num_joints = len(result.joint_names)
-        valid_set = set(valid_indices)
-        filled_frames: List[Pose2DFrame] = []
-
-        valid_iter = iter(result.frames)
-        for i in range(total_frames):
-            if i in valid_set:
-                filled_frames.append(next(valid_iter))
-            else:
-                filled_frames.append(
-                    Pose2DFrame(
-                        frame_id=i,
-                        keypoints=np.zeros((num_joints, 2), dtype=np.float32),
-                        confidence=np.zeros(num_joints, dtype=np.float32),
-                        bounding_box=None,
-                    )
-                )
-
         return Pose2DSequence(
-            frames=filled_frames,
-            joint_names=list(result.joint_names),
-            fps=result.fps,
+            frames=pose_frames,
+            joint_names=list(self._joint_names),
+            fps=self._fps,
         )
-
-    def _infer_batch(
-        self, frames: List[np.ndarray], batch_size: int
-    ) -> Pose2DSequence:
-        """バッチ推論の実行（モデル利用可能時はMMPose、それ以外はスタブ）."""
-        if self._model_available:
-            return self._infer_batch_real(frames, batch_size)
-        return self._infer_batch_stub(frames, batch_size)
 
     def _infer_batch_real(
         self, frames: List[np.ndarray], batch_size: int
-    ) -> Pose2DSequence:
+    ) -> Iterator[Optional[Pose2DFrame]]:
         """MMPoseによる本物のバッチ推論."""
         logger.step(
             "_infer_batch_real",
             context={"num_frames": len(frames), "batch_size": batch_size},
             ai_todo=["run_mmpose_inference"],
         )
-        pose_frames: List[Pose2DFrame] = []
-
         for batch_start in range(0, len(frames), batch_size):
             batch = frames[batch_start:batch_start + batch_size]
-            results = self._inferencer(batch, return_vis=False)
+            results = iter(self._inferencer(batch, return_vis=False))
 
-            for i, result in enumerate(results):
-                frame_idx = batch_start + i
-                preds = result.get("predictions", [result])
-                if isinstance(preds, list) and len(preds) > 0:
-                    pred = preds[0]
-                else:
-                    pred = preds
+            for i, image in enumerate(batch):
+                result = next(results, None)
+                person = result.get("predictions", result) if result else None
+                while isinstance(person, list) and person:
+                    person = person[0]
+                if not isinstance(person, dict) or person.get("keypoints") is None:
+                    yield None
+                    continue
 
-                # MMPoseの出力形式を解析
-                if isinstance(pred, list) and len(pred) > 0:
-                    person = pred[0]
-                elif isinstance(pred, dict):
-                    person = pred
-                else:
-                    person = {}
-
-                keypoints = np.array(
-                    person.get("keypoints", np.zeros((17, 2))),
-                    dtype=np.float32,
-                )
+                keypoints = np.array(person["keypoints"], dtype=np.float32)
+                if not keypoints.size:
+                    yield None
+                    continue
                 scores = np.array(
                     person.get("keypoint_scores", np.ones(17) * 0.5),
                     dtype=np.float32,
@@ -218,21 +186,13 @@ class PoseEstimator:
                 if scores.ndim == 2:
                     scores = scores[0]
 
-                h, w = batch[i % len(batch)].shape[:2]
-                pose_frames.append(
-                    Pose2DFrame(
-                        frame_id=frame_idx,
-                        keypoints=keypoints[:17, :2],
-                        confidence=np.clip(scores[:17], 0.0, 1.0),
-                        bounding_box=BoundingBox(0.0, 0.0, float(w), float(h)),
-                    )
+                h, w = image.shape[:2]
+                yield Pose2DFrame(
+                    frame_id=batch_start + i,
+                    keypoints=keypoints[:17, :2],
+                    confidence=np.clip(scores[:17], 0.0, 1.0),
+                    bounding_box=BoundingBox(0.0, 0.0, float(w), float(h)),
                 )
-
-        return Pose2DSequence(
-            frames=pose_frames,
-            joint_names=list(self._joint_names),
-            fps=self._fps,
-        )
 
     def _infer_batch_stub(
         self, frames: List[np.ndarray], batch_size: int

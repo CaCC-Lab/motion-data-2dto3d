@@ -113,9 +113,13 @@ class Motion3DData:
     fps: float
     quality_score: Optional[float] = None
 
+    def validate_fps(self) -> None:
+        """フレームレートが有限の正数であることを確認する。"""
+        if not np.isfinite(self.fps) or self.fps <= 0:
+            raise ValueError(f"fps must be positive and finite: {self.fps}")
+
     def __post_init__(self) -> None:
-        if self.fps <= 0:
-            raise ValueError(f"fps must be positive: {self.fps}")
+        self.validate_fps()
         num_joints = len(self.joint_names)
         for frame in self.frames:
             if frame.positions.shape[0] != num_joints:
