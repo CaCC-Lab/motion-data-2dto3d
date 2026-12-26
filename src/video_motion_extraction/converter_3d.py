@@ -734,16 +734,31 @@ class Converter3D:
 
     def _export_bvh_flat(self, motion_data: Motion3DData, output_path: str) -> None:
         """フラット構造BVH出力（既存互換）."""
+        offsets = None
+        if self._config.bvh_mode == "position" and motion_data.joint_names:
+            # 相対位置が一定なら従来の回転チャンネルと固定OFFSETで表現できる。
+            first = motion_data.frames[0].positions
+            offsets = first[1:] - first[0]
+            for frame in motion_data.frames:
+                relative = frame.positions[1:] - frame.positions[0]
+                if not np.allclose(relative, offsets, rtol=0, atol=1e-8):
+                    self._export_bvh_position(motion_data, output_path)
+                    return
+
         lines = ["HIERARCHY", f"ROOT {motion_data.joint_names[0] if motion_data.joint_names else 'root'}"]
         lines.append("{")
         lines.append("  OFFSET 0.0 0.0 0.0")
         channels = "CHANNELS 6 Xposition Yposition Zposition Xrotation Yrotation Zrotation"
         lines.append(f"  {channels}")
 
-        for jname in motion_data.joint_names[1:]:
+        for i, jname in enumerate(motion_data.joint_names[1:]):
             lines.append(f"  JOINT {jname}")
             lines.append("  {")
-            lines.append("    OFFSET 1.0 0.0 0.0")
+            if offsets is None:
+                lines.append("    OFFSET 1.0 0.0 0.0")
+            else:
+                x, y, z = offsets[i]
+                lines.append(f"    OFFSET {x:.6f} {y:.6f} {z:.6f}")
             lines.append("    CHANNELS 3 Xrotation Yrotation Zrotation")
             lines.append("    End Site")
             lines.append("    {")
@@ -766,7 +781,8 @@ class Converter3D:
         for frame in motion_data.frames:
             pos = frame.positions[0] if frame.positions.shape[0] > 0 else np.zeros(3)
             # 世界座標のまま（要件 8.5）
-            values = [f"{pos[0]:.4f}", f"{pos[1]:.4f}", f"{pos[2]:.4f}"]
+            precision = 6 if offsets is not None else 4
+            values = [f"{value:.{precision}f}" for value in pos]
             for _ in range(frame.rotations.shape[0]):
                 values.extend(["0.0000", "0.0000", "0.0000"])
             lines.append(" ".join(values))
