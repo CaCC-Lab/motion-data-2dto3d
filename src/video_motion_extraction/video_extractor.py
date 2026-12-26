@@ -49,15 +49,18 @@ def _check_video_integrity(path: str, duration: float) -> None:
 
     # 入力の解析・未対応コーデック等の起動失敗と、映像の復号中の失敗を区別する。
     diagnostics = result.stderr.replace(os.fsencode(path), b"")
-    _, _, decoding = diagnostics.partition(b"[info] Stream mapping:")
-    for line in decoding.splitlines():
+    decoding = False
+    for line in diagnostics.splitlines():
+        if line.startswith(b"[info] Stream mapping:"):
+            decoding = True
+            continue
         error = re.match(rb"^(?:\[[^]]+\] )?\[(?:error|fatal|panic)\] (.+)", line)
         if not error:
             continue
         reason = error.group(1).lstrip(b": ")
-        # コンテナの途中切断は FFmpeg が成功終了する場合もある。
+        # 切断は入力解析中にも報告され、FFmpeg が成功終了する場合もある。
         truncated = b"file ended prematurely" in reason.lower() or b"partial file" in reason.lower()
-        if result.returncode > 0 or truncated:
+        if truncated or (decoding and result.returncode > 0):
             detail = reason[:240].decode(errors="replace")
             raise VideoLoadError(f"Video decoding failed: {path} ({detail})")
     if result.returncode:
