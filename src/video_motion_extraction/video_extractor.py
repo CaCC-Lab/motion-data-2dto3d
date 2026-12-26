@@ -5,7 +5,7 @@ import re
 import subprocess
 from fractions import Fraction
 from pathlib import Path
-from typing import List, Optional
+from typing import BinaryIO, List, Optional
 
 import cv2
 import numpy as np
@@ -28,8 +28,32 @@ def _fps_ratio(fps: float) -> Fraction:
     return ratio if float(ratio) == fps else decimal
 
 
+def _check_avi_extent(stream: BinaryIO, path: Path, length: int) -> None:
+    """最上位チャンクの境界をたどり、先頭 AVI と後続 AVIX の宣言終端を確認する。"""
+    offset = 0
+    while offset + 12 <= length:
+        stream.seek(offset)
+        header = stream.read(12)
+        if len(header) < 12:
+            return
+        riff = header[:4] == b"RIFF"
+        if offset == 0 and not (riff and header[8:] == b"AVI "):
+            return
+        size = int.from_bytes(header[4:8], "little")
+        # RIFF の長さが未確定なら次の境界を推測しない。
+        if size == 0xFFFFFFFF or (riff and size < 4):
+            return
+        end = offset + 8 + size
+        if riff and (offset == 0 or header[8:] == b"AVIX") and end > length:
+            raise VideoLoadError(
+                f"Truncated AVI: {path} (RIFF ends at {end}, file size {length})"
+            )
+        # 奇数長チャンク直後のパディングは宣言サイズに含まれない。
+        offset = end + size % 2
+
+
 def _check_media_data_extent(path: Path) -> None:
-    """AVI の先頭 RIFF または MP4/MOV の最上位 mdat の宣言終端を確認する。"""
+    """AVI の RIFF または MP4/MOV の最上位 mdat の宣言終端を確認する。"""
     suffix = path.suffix.lower()
     if suffix not in {".avi", ".mp4", ".mov"}:
         return
@@ -38,15 +62,7 @@ def _check_media_data_extent(path: Path) -> None:
         with path.open("rb") as stream:
             length = os.fstat(stream.fileno()).st_size
             if suffix == ".avi":
-                header = stream.read(12)
-                if header[:4] != b"RIFF" or header[8:] != b"AVI ":
-                    return
-                size = int.from_bytes(header[4:8], "little")
-                # 非シーク出力の未確定長や、後続の AVIX チャンクは切断の根拠にしない。
-                if size not in (0, 0xFFFFFFFF) and size + 8 > length:
-                    raise VideoLoadError(
-                        f"Truncated AVI: {path} (RIFF ends at {size + 8}, file size {length})"
-                    )
+                _check_avi_extent(stream, path, length)
                 return
 
             offset = 0
