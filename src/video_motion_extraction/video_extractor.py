@@ -111,15 +111,42 @@ def _check_cluster_extent(stream: BinaryIO, path: Path, length: int) -> None:
         stream.seek(end)
 
 
+def _check_flv_extent(stream: BinaryIO, path: Path, length: int) -> None:
+    """PreviousTagSize で境界を確認し、映像タグのデータ終端を検査する。"""
+    header = stream.read(9)
+    if len(header) != 9 or header[:4] != b"FLV\x01":
+        return
+    offset = int.from_bytes(header[5:], "big")
+    if offset < len(header):
+        return
+
+    previous_size = 0
+    while offset + 15 <= length:
+        stream.seek(offset)
+        # PreviousTagSize (4 bytes) とタグヘッダー (11 bytes)。
+        tag = stream.read(15)
+        if len(tag) != 15 or int.from_bytes(tag[:4], "big") != previous_size:
+            return
+        previous_size = 11 + int.from_bytes(tag[5:8], "big")
+        offset += 4 + previous_size
+        if tag[4] & 0x1F == 9 and offset > length:
+            raise VideoLoadError(
+                f"Truncated FLV: {path} (video tag ends at {offset}, file size {length})"
+            )
+
+
 def _check_media_data_extent(path: Path) -> None:
     """映像データを含むコンテナ要素の宣言終端を確認する。"""
     suffix = path.suffix.lower()
-    if suffix not in {".avi", ".mp4", ".mov", ".mkv", ".webm"}:
+    if suffix not in {".avi", ".mp4", ".mov", ".mkv", ".webm", ".flv"}:
         return
 
     try:
         with path.open("rb") as stream:
             length = os.fstat(stream.fileno()).st_size
+            if suffix == ".flv":
+                _check_flv_extent(stream, path, length)
+                return
             if suffix in {".mkv", ".webm"}:
                 _check_cluster_extent(stream, path, length)
                 return
