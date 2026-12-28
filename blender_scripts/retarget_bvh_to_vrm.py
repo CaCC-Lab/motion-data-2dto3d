@@ -431,9 +431,11 @@ def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int, hip_scale: float
     # hip→shoulder間のtwistをローカルY軸回りで分配（Spineは方向回転と合成）
     twist_angle = compute_spine_twist(pos)
     spine_twist = Quaternion((0, 1, 0), twist_angle / 3.0)
-    set_bone_rot(vrm_arm, "J_Bip_C_Spine", spine_dir_rot @ spine_twist, frame)
+    # Spineは方向整合のみとする。twistを合成すると子関節(Chest)位置が
+    # 方向整合からずれて脊柱方向偏差が残るため、twistはChest/UpperChestに1/2ずつ分配する。
+    set_bone_rot(vrm_arm, "J_Bip_C_Spine", spine_dir_rot, frame)
     for bone_name in ("J_Bip_C_Chest", "J_Bip_C_UpperChest"):
-        bone_twist = Quaternion((0, 1, 0), twist_angle / 3.0)
+        bone_twist = Quaternion((0, 1, 0), twist_angle / 2.0)
         set_bone_rot(vrm_arm, bone_name, bone_twist, frame)
 
     # 2段目: twist分配後のChest方向残差をChestボーンで補正する。
@@ -450,7 +452,7 @@ def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int, hip_scale: float
                 M = (vrm_arm.matrix_world @ chest_pb.matrix).to_3x3()
                 corr_local = (M.inverted() @ corr_world.to_matrix() @ M).to_quaternion()
                 prev = chest_pb.rotation_quaternion.copy()
-                set_bone_rot(vrm_arm, "J_Bip_C_Chest", prev @ corr_local, frame)
+                set_bone_rot(vrm_arm, "J_Bip_C_Chest", corr_local @ prev, frame)
 
     update_pose()
 
