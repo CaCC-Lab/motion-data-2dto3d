@@ -18,6 +18,7 @@ v7.4リターゲティング:
 """
 
 import argparse
+import math
 import importlib.util
 import sys
 from pathlib import Path
@@ -211,27 +212,56 @@ def compute_limb_rotation(vrm_arm, bone_name, target_world_dir, plane_normal_wor
     # ターゲット方向をボーンのローカル空間に変換
     local_target = M.to_3x3().inverted() @ target_world_dir
 
-    # ボーンのローカルY軸(0,1,0)からターゲットへの回転
-    q_base = Vector((0, 1, 0)).rotation_difference(local_target)
+    # 子関節の位置で回転を完全に決定する。
+    # このリグでは四肢ボーンのレスト方向が実際の肢方向と大きくずれており
+    # （上腕に対し前腕のレストオフセットはほぼ垂直、大腿骨は上向き）、
+    # 骨Y軸の方向整合だけではツイスト自由度に子関節位置が露出して
+    # 膝・肘が非解剖学的な位置に飛ぶ。子ボーンのレストオフセット方向を
+    # ターゲットの関節方向へ一致させることで、子関節位置を位置的に正しく再構成し、
+    # 残るツイスト自由度（ターゲット軸まわり）のみを屈曲平面で拘束する。
+    # 主骨格の子ボーンを選ぶ（J_Sec_* のスカート等の二次ボーンを除外）
+    child = next(
+        (c for c in pbone.bone.children if c.name.startswith("J_Bip")),
+        None,
+    )
+    if child is not None:
+        rest_child_off = child.head_local - pbone.bone.head_local
+        c_local = pbone.bone.matrix_local.to_3x3().inverted() @ rest_child_off
+        if c_local.length > 1e-8:
+            c_local.normalize()
+        else:
+            c_local = Vector((0, 1, 0))
+    else:
+        c_local = Vector((0, 1, 0))
+
+    # ボーンのローカル子オフセット方向からターゲットへの回転
+    q_base = c_local.rotation_difference(local_target)
 
     constraint = retarget_rules.LIMB_TWIST_CONSTRAINTS.get(bone_name)
     if constraint is None or plane_normal_world is None or plane_normal_world.length < 1e-6:
         return q_base
 
-    # ツイスト補正: q = q_base @ rotY(t) はボーンの方向整合を保ったまま
-    # ローカルX/Z軸をボーン軸まわりに回す。R0 = M3 @ q_base_mat の世界参照系で、
-    # 参照軸が平面法線と最も一致する t を解析的に求める。
+    # ツイスト補正: q = q_base @ rot(c_local, t) は子オフセットの方向整合を保ったまま
+    # ターゲット軸まわりにメッシュを回す。参照軸の世界像を平面法線に最も近づける
+    # 角度 t を、ターゲット軸に垂直な平面への射影で解析的に求める。
     ref_local_tuple, sign = constraint
     desired = plane_normal_world.normalized() * sign
 
+    axis = target_world_dir.normalized()
     R0 = M.to_3x3() @ q_base.to_matrix()
-    wx = R0 @ Vector((1, 0, 0))
-    wz = R0 @ Vector((0, 0, 1))
-    twist = retarget_rules.twist_angle_for_alignment(
-        tuple(wx), tuple(wz), ref_local_tuple, tuple(desired)
-    )
+    ref0 = R0 @ Vector(ref_local_tuple)
+    # 射影（ツイスト軸に垂直な成分）
+    pr = ref0 - axis * ref0.dot(axis)
+    pd = desired - axis * desired.dot(axis)
+    if pr.length < 1e-6 or pd.length < 1e-6:
+        return q_base
+    pr.normalize()
+    pd.normalize()
+    cos_t = max(-1.0, min(1.0, pr.dot(pd)))
+    sin_t = pr.cross(pd).dot(axis)
+    twist = math.atan2(sin_t, cos_t)
 
-    return q_base @ Quaternion((0, 1, 0), twist)
+    return q_base @ Quaternion(c_local, twist)
 
 
 def plane_normal(pos, parent_j, child_j, grandchild_j):
