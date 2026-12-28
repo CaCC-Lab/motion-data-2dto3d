@@ -420,12 +420,37 @@ def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int, hip_scale: float
     update_pose()
 
     # === Level 1: Spine/Chest/UpperChest ===
-    # hip→shoulder間のtwistをローカルY軸回転で3ボーンに均等分配
+    # Spine方向（Hip→Thorax）を子関節位置で決定する方向整合で適用する。
+    # これまではtwistのみを分配し脊柱の屈曲方向はHips回転任せだったため、
+    # 大ツイスト局面（セットアップ・疾走）で脊柱方向が最大33°乖離していた。
+    spine_dir = direction(pos, "Hip", "Thorax")
+    spine_dir_rot = Quaternion()
+    if spine_dir is not None:
+        spine_dir_rot = compute_limb_rotation(vrm_arm, "J_Bip_C_Spine", spine_dir)
+
+    # hip→shoulder間のtwistをローカルY軸回りで分配（Spineは方向回転と合成）
     twist_angle = compute_spine_twist(pos)
-    for bone_name in ("J_Bip_C_Spine", "J_Bip_C_Chest", "J_Bip_C_UpperChest"):
-        # 各ボーンに1/3のtwistを適用（ローカルY軸回り）
+    spine_twist = Quaternion((0, 1, 0), twist_angle / 3.0)
+    set_bone_rot(vrm_arm, "J_Bip_C_Spine", spine_dir_rot @ spine_twist, frame)
+    for bone_name in ("J_Bip_C_Chest", "J_Bip_C_UpperChest"):
         bone_twist = Quaternion((0, 1, 0), twist_angle / 3.0)
         set_bone_rot(vrm_arm, bone_name, bone_twist, frame)
+
+    # 2段目: twist分配後のChest方向残差をChestボーンで補正する。
+    # Spine単体の方向整合だけではチェーン後端（Chest）の方向が残誤差を持つため。
+    if spine_dir is not None:
+        update_pose()
+        chest_pb = vrm_arm.pose.bones.get("J_Bip_C_Chest")
+        uc_pb = vrm_arm.pose.bones.get("J_Bip_C_UpperChest")
+        if chest_pb is not None and uc_pb is not None:
+            cur = (uc_pb.head - chest_pb.head)
+            if cur.length > 1e-8:
+                cur_world = (vrm_arm.matrix_world.to_3x3() @ cur).normalized()
+                corr_world = cur_world.rotation_difference(spine_dir)
+                M = (vrm_arm.matrix_world @ chest_pb.matrix).to_3x3()
+                corr_local = (M.inverted() @ corr_world.to_matrix() @ M).to_quaternion()
+                prev = chest_pb.rotation_quaternion.copy()
+                set_bone_rot(vrm_arm, "J_Bip_C_Chest", prev @ corr_local, frame)
 
     update_pose()
 
