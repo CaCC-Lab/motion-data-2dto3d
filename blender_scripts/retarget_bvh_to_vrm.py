@@ -582,48 +582,64 @@ def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int, hip_scale: float
 def precise_sole_grounding(vrm_arm, frame_start, frame_end, foot_contact_state):
     """靴底メッシュ最下端の実測で接地を精密化する後処理パス.
 
-    ボーン高さベースの補正ではプロポーション差や足の傾きで数cmの貫通/浮遊が
-    残るため、接地帯フレームではBodyメッシュの足底頂点minZが小さな正値
-    (0.005m)になるようHips垂直キーをフレームごとに再調整する。
-    貫通ゼロと浮遊最小化を両立させる直接的な実測補正。
+    測定は足系ボーン(J_Bip_*_Foot/Toes/LowerLeg)にウェイトを持つ頂点のみで
+    行い、髪・衣装メッシュの混入を排除する。靴が別オブジェクトでも
+    頂点グループ基準なら正しく捕捉できる。接地帯フレームでは靴底minZが
+    0.005mになるようHips垂直キーを再調整し、貫通ゼロと浮遊最小化を両立する。
     """
     if foot_contact_state is None:
         return
     import numpy as np
-    body = None
-    for obj in bpy.data.objects:
-        if obj.type == "MESH" and obj.name == "Body":
-            body = obj
-            break
-    if body is None:
-        # Body以外の最大メッシュを使う
-        meshes = [o for o in bpy.data.objects if o.type == "MESH"]
-        if not meshes:
-            return
-        body = max(meshes, key=lambda o: len(o.data.vertices))
+    meshes = [o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices) > 0]
+    if not meshes:
+        return
+    vg_names = ("Foot", "Toes", "LowerLeg")
+    cache = []
+    for obj in meshes:
+        idxs = []
+        for suffix in vg_names:
+            for vg in obj.vertex_groups:
+                if vg.name.startswith("J_Bip_") and vg.name.endswith(suffix):
+                    idxs.append(vg.index)
+        if not idxs:
+            continue
+        sel = []
+        for v in obj.data.vertices:
+            w = 0.0
+            for g in v.groups:
+                if g.group in idxs:
+                    w = max(w, g.weight)
+            if w > 0.3:
+                sel.append(v.index)
+        if sel:
+            cache.append((obj, sel))
+    if not cache:
+        print("  Sole grounding: no foot-weighted vertices found, skipped")
+        return
     target = 0.005
     fixed = 0
     for frame in range(frame_start, frame_end + 1):
         bpy.context.scene.frame_set(frame)
         deps = bpy.context.evaluated_depsgraph_get()
         deps.update()
-        me = body.evaluated_get(deps).to_mesh()
-        n = len(me.vertices)
-        if n == 0:
-            continue
-        co = np.empty(n * 3)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3)
-        mw = np.array(body.matrix_world)
-        pts = (co @ mw[:3, :3].T) + mw[:3, 3]
-        lf = vrm_arm.matrix_world @ vrm_arm.pose.bones["J_Bip_L_Foot"].head
-        rf = vrm_arm.matrix_world @ vrm_arm.pose.bones["J_Bip_R_Foot"].head
-        def sole_min(foot):
-            d = np.linalg.norm(pts[:, :2] - np.array([foot.x, foot.y]), axis=1)
-            sel = pts[d < 0.15]
-            return float(sel[:, 2].min()) if len(sel) else None
-        low = min((v for v in (sole_min(lf), sole_min(rf)) if v is not None), default=None)
-        body.evaluated_get(deps).to_mesh_clear()
+        low = None
+        for obj, sel in cache:
+            ev = obj.evaluated_get(deps)
+            me = ev.to_mesh()
+            n = len(me.vertices)
+            if n == 0:
+                continue
+            co = np.empty(n * 3)
+            me.vertices.foreach_get("co", co)
+            co = co.reshape(-1, 3)
+            sel2 = [i for i in sel if i < n]
+            if not sel2:
+                continue
+            mw = np.array(ev.matrix_world)
+            pts = (co[sel2] @ mw[:3, :3].T) + mw[:3, 3]
+            z = float(pts[:, 2].min())
+            low = z if low is None else min(low, z)
+            ev.to_mesh_clear()
         if low is None:
             continue
         # 接地帯判定: 靴底が0.25m以下なら接地局面とみなす
@@ -634,7 +650,7 @@ def precise_sole_grounding(vrm_arm, frame_start, frame_end, foot_contact_state):
             vrm_arm.location.z -= err
             vrm_arm.keyframe_insert(data_path="location", frame=frame)
             fixed += 1
-    print(f"  Sole grounding: adjusted {fixed} frames")
+    print(f"  Sole grounding: adjusted {fixed} frames (foot-weighted verts)")
 
 def fix_quaternion_continuity(vrm_arm):
     action = vrm_arm.animation_data.action if vrm_arm.animation_data else None
