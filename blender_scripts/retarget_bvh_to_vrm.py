@@ -18,8 +18,8 @@ v7.4リターゲティング:
 """
 
 import argparse
-import math
 import importlib.util
+import math
 import sys
 from pathlib import Path
 
@@ -42,6 +42,11 @@ def _load_src_module(name: str):
 vrm_bone_map = _load_src_module("vrm_bone_map")
 retarget_rules = _load_src_module("retarget_rules")
 
+blender_scripts_dir = Path(__file__).resolve().parent
+if str(blender_scripts_dir) not in sys.path:
+    sys.path.insert(0, str(blender_scripts_dir))
+import deformation_hooks  # noqa: E402
+
 
 def parse_args():
     argv = sys.argv
@@ -54,6 +59,11 @@ def parse_args():
     parser.add_argument("--vrm", required=True, help="VRMファイルパス")
     parser.add_argument("--output-glb", default="", help="アニメーションGLB出力パス")
     parser.add_argument("--output-blend", default="", help="Blendファイル出力パス")
+    parser.add_argument(
+        "--deformation-hooks",
+        default="vroid_cloth_shoulder",
+        help="実行時非破壊デフォメーションフック（カンマ区切り、noneで無効）",
+    )
     return parser.parse_args(argv)
 
 
@@ -710,6 +720,7 @@ def main():
     vrm_arm = import_vrm(args.vrm)
     print(f"  VRM: {vrm_arm.name} ({len(vrm_arm.pose.bones)} bones)")
     normalize_bone_names(vrm_arm, args.vrm)
+    deformation_hooks.apply_deformation_hooks(vrm_arm, args.deformation_hooks)
 
     for bone in vrm_arm.pose.bones:
         bone.rotation_mode = "QUATERNION"
