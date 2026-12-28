@@ -2,6 +2,7 @@
 
 import errno
 import json
+import math
 import os
 import stat
 from contextlib import suppress
@@ -104,6 +105,85 @@ def camera_to_world(positions: np.ndarray) -> np.ndarray:
     world[..., 1] = -world[..., 1]
     world[..., 2] = -world[..., 2]
     return world
+
+
+def _correct_backward_lean(positions_3d, logger=None, back_limit_deg=10.0):
+    """後傾ピッチの解剖学的補正（体幹を支持可能な直立・前傾範囲に収める）.
+
+    矢状面（LHip-RHip の側方軸に垂直な面）で脊柱の後傾ピッチを測り、
+    閾値を超えるフレームだけ、低い方の足を支点に側方軸まわりで剛体回転して
+    後傾を閾値まで戻す。剛体回転のため関節角・骨長・左右整合は保存され、
+    支持脚の位置も不変（滑りを生じない）。前傾は補正しない。
+
+    Args:
+        positions_3d: (T, 17, 3) Y-up 世界座標。H36M順。
+        logger: ロガー（任意）。
+        back_limit_deg: 許容する後傾の上限（度）。
+
+    Returns:
+        補正後の positions_3d。
+    """
+    arr = positions_3d.astype(np.float64).copy()
+    t = len(arr)
+    HIP, THORAX, NOSE, LHIP, RHIP, LFOOT, RFOOT = 0, 8, 9, 4, 1, 6, 3
+
+    d = arr[: min(30, t), NOSE] - arr[: min(30, t), THORAX]
+    fwd = np.array([d[:, 0].mean(), 0.0, d[:, 2].mean()])
+    norm = np.linalg.norm(fwd)
+    if norm < 1e-9:
+        return positions_3d
+    fwd = fwd / norm
+
+    corrected = 0
+    angles = []
+    for fr in range(t):
+        lat = arr[fr, LHIP] - arr[fr, RHIP]
+        lat = lat / (np.linalg.norm(lat) + 1e-12)
+        sp = arr[fr, THORAX] - arr[fr, HIP]
+        sp = sp - lat * float(np.dot(sp, lat))
+        spn = sp / (np.linalg.norm(sp) + 1e-12)
+        back_component = -(spn[0] * fwd[0] + spn[2] * fwd[2])
+        pitch_back = math.degrees(math.atan2(float(back_component), float(spn[1])))
+        excess = pitch_back - back_limit_deg
+        if excess <= 0.5:
+            continue
+        foot = arr[fr, LFOOT] if arr[fr, LFOOT, 1] < arr[fr, RFOOT, 1] else arr[fr, RFOOT]
+        origin = foot.copy()
+        angle = math.radians(excess)
+        axis = lat
+        cos_a, sin_a = math.cos(angle), math.sin(angle)
+        K = np.array([
+            [0.0, -axis[2], axis[1]],
+            [axis[2], 0.0, -axis[0]],
+            [-axis[1], axis[0], 0.0],
+        ])
+        for sign in (1.0, -1.0):
+            R = np.eye(3) + (sin_a * sign) * K + (1 - cos_a) * (K @ K)
+            cand = origin + (arr[fr] - origin) @ R.T
+            sp2 = cand[THORAX] - cand[HIP]
+            sp2 = sp2 - lat * float(np.dot(sp2, lat))
+            s2 = sp2 / (np.linalg.norm(sp2) + 1e-12)
+            new_back = math.degrees(math.atan2(float(-(s2[0] * fwd[0] + s2[2] * fwd[2])), float(s2[1])))
+            if new_back < pitch_back:
+                arr[fr] = cand
+                corrected += 1
+                angles.append(excess)
+                break
+
+    if corrected:
+        y_min = float(min(arr[:, LFOOT, 1].min(), arr[:, RFOOT, 1].min()))
+        arr[:, :, 1] -= y_min
+    if logger is not None:
+        logger.step(
+            "backward_lean_correction",
+            context={
+                "frames_corrected": corrected,
+                "mean_excess_deg": round(float(np.mean(angles)), 1) if angles else 0.0,
+                "back_limit_deg": back_limit_deg,
+            },
+            ai_todo=["verify_visual_quality"],
+        )
+    return arr.astype(positions_3d.dtype)
 
 
 class Converter3D:
@@ -391,6 +471,14 @@ class Converter3D:
                     },
                     ai_todo=["verify_visual_quality"],
                 )
+
+        # 5.4. 解剖学的体幹制約（後傾ピッチの補正）
+        # 単眼3D推定は深度方向の曖昧さから、直立しているはずの局面でも
+        # 全身が30°級に後傾して出ることがある（実測: セットアップ期の脊柱が鉛直から37°）。
+        # 人体は直立または前傾で支持されるため、矢状面での後傾が閾値を超えるフレームは
+        # 支持脚まわりの剛体回転で補正する。関節角・骨長は剛体回転で不変であり、
+        # 前傾（スイングの自然な前屈）には不干渉。
+        positions_3d = _correct_backward_lean(positions_3d, logger)
 
         # 5.5. 3Dテンポラルスムージング（時間軸のみにガウシアンフィルタ適用）
         if self._config.smooth_3d_sigma > 0:

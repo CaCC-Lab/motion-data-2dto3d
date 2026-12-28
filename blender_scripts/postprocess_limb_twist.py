@@ -70,7 +70,7 @@ def main():
                 normals[bone_name] = n.normalized()
         if not normals:
             continue
-        for _pass in range(4):
+        for _pass in range(6):
             bpy.context.view_layer.update()
             residual_max = 0.0
             for bone_name, _chain in constrained:
