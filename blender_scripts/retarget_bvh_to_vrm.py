@@ -175,12 +175,16 @@ def set_bone_rot(vrm_arm, bone_name, quat, frame):
         bone.keyframe_insert(data_path="rotation_quaternion", frame=frame)
 
 
-def compute_limb_rotation(vrm_arm, bone_name, target_world_dir):
+def compute_limb_rotation(vrm_arm, bone_name, target_world_dir, plane_normal_world=None):
     """四肢ボーンのローカル回転を計算.
 
     parent_posed @ rest_offset の逆で方向をローカル変換し、
-    (0,1,0).rotation_difference で回転を求める。
+    (0,1,0).rotation_difference で方向の回転を求める。
     診断でdot=1.0000を確認済みの手法。
+
+    plane_normal_world を渡した場合は、屈曲平面の法線（位置データ由来）を使って
+    ボーンY軸まわりのツイストを解剖学的に拘束する。四肢がほぼ伸展して法線が
+    不安定なときは方向のみの回転に退避する。
     """
     pbone = vrm_arm.pose.bones.get(bone_name)
     if not pbone:
@@ -205,7 +209,44 @@ def compute_limb_rotation(vrm_arm, bone_name, target_world_dir):
     local_target = M.to_3x3().inverted() @ target_world_dir
 
     # ボーンのローカルY軸(0,1,0)からターゲットへの回転
-    return Vector((0, 1, 0)).rotation_difference(local_target)
+    q_base = Vector((0, 1, 0)).rotation_difference(local_target)
+
+    constraint = retarget_rules.LIMB_TWIST_CONSTRAINTS.get(bone_name)
+    if constraint is None or plane_normal_world is None or plane_normal_world.length < 1e-6:
+        return q_base
+
+    # ツイスト補正: q = q_base @ rotY(t) はボーンの方向整合を保ったまま
+    # ローカルX/Z軸をボーン軸まわりに回す。R0 = M3 @ q_base_mat の世界参照系で、
+    # 参照軸が平面法線と最も一致する t を解析的に求める。
+    ref_local_tuple, sign = constraint
+    desired = plane_normal_world.normalized() * sign
+
+    R0 = M.to_3x3() @ q_base.to_matrix()
+    wx = R0 @ Vector((1, 0, 0))
+    wz = R0 @ Vector((0, 0, 1))
+    twist = retarget_rules.twist_angle_for_alignment(
+        tuple(wx), tuple(wz), ref_local_tuple, tuple(desired)
+    )
+
+    return q_base @ Quaternion((0, 1, 0), twist)
+
+
+def plane_normal(pos, parent_j, child_j, grandchild_j):
+    """屈曲平面の法線 n = (子-親) × (孫-子). 四肢が伸展気味で不安定なときは None."""
+    if not all(k in pos for k in (parent_j, child_j, grandchild_j)):
+        return None
+    upper = pos[child_j] - pos[parent_j]
+    lower = pos[grandchild_j] - pos[child_j]
+    n = upper.cross(lower)
+    # 屈曲が浅い（ほぼ一直線）ときは法線がノイズに支配されるため使わない
+    lu = upper.length
+    ll = lower.length
+    if lu < 1e-8 or ll < 1e-8:
+        return None
+    sin_angle = n.length / (lu * ll)
+    if sin_angle < 0.087:  # sin(5°): 屈曲5°未満では拘束しない
+        return None
+    return n
 
 
 def compute_hips_rotation(vrm_arm, pos):
@@ -333,29 +374,33 @@ def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int):
     update_pose()
 
     # === Level 4: UpperArm + UpperLeg ===
-    for parent_j, child_j, bone_name in [
-        ("LShoulder", "LElbow", "J_Bip_L_UpperArm"),
-        ("RShoulder", "RElbow", "J_Bip_R_UpperArm"),
-        ("LHip", "LKnee", "J_Bip_L_UpperLeg"),
-        ("RHip", "RKnee", "J_Bip_R_UpperLeg"),
+    # 屈曲平面の法線（位置データ由来）を渡し、ボーンのツイストを解剖学的に拘束する
+    for parent_j, child_j, grandchild_j, bone_name in [
+        ("LShoulder", "LElbow", "LWrist", "J_Bip_L_UpperArm"),
+        ("RShoulder", "RElbow", "RWrist", "J_Bip_R_UpperArm"),
+        ("LHip", "LKnee", "LFoot", "J_Bip_L_UpperLeg"),
+        ("RHip", "RKnee", "RFoot", "J_Bip_R_UpperLeg"),
     ]:
         d = direction(pos, parent_j, child_j)
         if d:
-            rot = compute_limb_rotation(vrm_arm, bone_name, d)
+            n = plane_normal(pos, parent_j, child_j, grandchild_j)
+            rot = compute_limb_rotation(vrm_arm, bone_name, d, n)
             set_bone_rot(vrm_arm, bone_name, rot, frame)
 
     update_pose()
 
     # === Level 5: LowerArm + LowerLeg ===
-    for parent_j, child_j, bone_name in [
-        ("LElbow", "LWrist", "J_Bip_L_LowerArm"),
-        ("RElbow", "RWrist", "J_Bip_R_LowerArm"),
-        ("LKnee", "LFoot", "J_Bip_L_LowerLeg"),
-        ("RKnee", "RFoot", "J_Bip_R_LowerLeg"),
+    for parent_j, child_j, grandparent_j, bone_name in [
+        ("LElbow", "LWrist", "LShoulder", "J_Bip_L_LowerArm"),
+        ("RElbow", "RWrist", "RShoulder", "J_Bip_R_LowerArm"),
+        ("LKnee", "LFoot", "LHip", "J_Bip_L_LowerLeg"),
+        ("RKnee", "RFoot", "RHip", "J_Bip_R_LowerLeg"),
     ]:
         d = direction(pos, parent_j, child_j)
         if d:
-            rot = compute_limb_rotation(vrm_arm, bone_name, d)
+            # 下位骨格も同じ屈曲平面にあるので、法線は上位と同じものを使う
+            n = plane_normal(pos, grandparent_j, parent_j, child_j)
+            rot = compute_limb_rotation(vrm_arm, bone_name, d, n)
             set_bone_rot(vrm_arm, bone_name, rot, frame)
 
     update_pose()
