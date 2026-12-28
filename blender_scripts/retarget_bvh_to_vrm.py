@@ -238,8 +238,21 @@ def compute_limb_rotation(vrm_arm, bone_name, target_world_dir, plane_normal_wor
     q_base = c_local.rotation_difference(local_target)
 
     constraint = retarget_rules.LIMB_TWIST_CONSTRAINTS.get(bone_name)
-    if constraint is None or plane_normal_world is None or plane_normal_world.length < 1e-6:
-        return q_base
+    degenerate = constraint is None or plane_normal_world is None or plane_normal_world.length < 1e-6
+    if degenerate:
+        # ツイスト不可観測（膝/肘の伸展で屈曲平面が退化）でも、ゼロへ
+        # リセットせず前フレームのツイストを凍結して使う。
+        # 早期returnでツイスト0に戻すと、屈曲が回復したフレームで
+        # 古い状態から全量のツイストが一度に適用され、レート制限を
+        # すり抜けた大ジャンプが発生する（f27→f28で46°実測）。
+        frozen = 0.0
+        if prev_twist is not None and bone_name in prev_twist:
+            frozen = prev_twist[bone_name]
+        if prev_twist is not None:
+            prev_twist[bone_name] = frozen
+        if abs(frozen) < 1e-9:
+            return q_base
+        return q_base @ Quaternion(c_local, frozen)
 
     # ツイスト補正: q = q_base @ rot(c_local, t) は子オフセットの方向整合を保ったまま
     # ターゲット軸まわりにメッシュを回す。参照軸の世界像を平面法線に最も近づける
@@ -279,6 +292,7 @@ def compute_limb_rotation(vrm_arm, bone_name, target_world_dir, plane_normal_wor
         max_rate = math.radians(25.0)
         delta = max(-max_rate, min(max_rate, twist - p))
         twist = p + delta
+    raw_twist = twist
 
     if "UpperArm" in bone_name:
         # 上腕ツイストは位置データから観測不能で、平面法線推定は肩回り込み局面で
@@ -296,7 +310,10 @@ def compute_limb_rotation(vrm_arm, bone_name, target_world_dir, plane_normal_wor
         twist = max(-lim, min(lim, twist))
 
     if prev_twist is not None:
-        prev_twist[bone_name] = twist
+        # 連続性はクランプ前の生ツイストで追跡する。
+        # クランプ後の値で追跡すると、クランプ境界での符号反転ノイズが
+        # 不正な±2π同値を選びレート制限をすり抜ける（f27→f28で46°ジャンプ実測）。
+        prev_twist[bone_name] = raw_twist
 
     return q_base @ Quaternion(c_local, twist)
 
@@ -463,20 +480,41 @@ def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int, hip_scale: float
         # 方向ベースリターゲットでは股関節絶対高と脚長の不整合で足底が常時浮遊するため、
         # 接地局面に限りアンカー脚を床へ一致させる標準的なフットコンタクト処理。
         if foot_contact_state is not None and "LFoot" in pos and "RFoot" in pos:
-            low_data = min(pos["LFoot"].z, pos["RFoot"].z)
-            contact = low_data <= foot_contact_state["data_floor"] + 0.20
-            if contact:
+            cflags = foot_contact_state.get("contact", {}).get(frame, {})
+            contact_side = None
+            if cflags.get("l") and cflags.get("r"):
+                contact_side = "l" if pos["LFoot"].z <= pos["RFoot"].z else "r"
+            elif cflags.get("l"):
+                contact_side = "l"
+            elif cflags.get("r"):
+                contact_side = "r"
+            if contact_side is not None:
+                bone = "J_Bip_L_Foot" if contact_side == "l" else "J_Bip_R_Foot"
                 delta0 = delta.copy()
                 vrm_arm.location = delta0
                 update_pose()
-                lf = (vrm_arm.matrix_world @ vrm_arm.pose.bones["J_Bip_L_Foot"].head).z
-                rf = (vrm_arm.matrix_world @ vrm_arm.pose.bones["J_Bip_R_Foot"].head).z
-                low_av = min(lf, rf)
+                ank_pos = vrm_arm.matrix_world @ vrm_arm.pose.bones[bone].head
                 ankle = foot_contact_state["rest_ankle_z"]
-                err = low_av - (ankle + 0.055)
+                err = ank_pos.z - (ankle + 0.055)
                 # 過補正を防ぐため補正量は上下限で制限し、跳躍を避けて滑らかに
                 corr = max(-0.25, min(0.25, err))
                 delta.z -= corr
+                # 水平ピン留め（foot sliding対策）:
+                # 接地開始時の足首XYをアンカーとし、接地中はアンカーからの
+                # ずれ分だけHips水平を戻す。補正は±20cmに制限。
+                anchors = foot_contact_state["anchors"]
+                if contact_side not in anchors:
+                    anchors[contact_side] = (ank_pos.x, ank_pos.y)
+                else:
+                    ax, ay = anchors[contact_side]
+                    hx = max(-0.20, min(0.20, ank_pos.x - ax))
+                    hy = max(-0.20, min(0.20, ank_pos.y - ay))
+                    delta.x -= hx
+                    delta.y -= hy
+            else:
+                # 非接地: アンカーを解除
+                foot_contact_state["anchors"].pop("l", None)
+                foot_contact_state["anchors"].pop("r", None)
         vrm_arm.location = delta
         vrm_arm.keyframe_insert(data_path="location", frame=frame)
 
@@ -642,7 +680,12 @@ def precise_sole_grounding(vrm_arm, frame_start, frame_end, foot_contact_state):
             ev.to_mesh_clear()
         if low is None:
             continue
-        # 接地帯判定: 靴底が0.25m以下なら接地局面とみなす
+        # 接地相のみ補正する（非接地フレームへの過剰吸着を防ぐ）。
+        # フットコンタクト検出で接地と判定されたフレームに限り、
+        # なおかつ靴底が0.25m以下の場合のみ適用する。
+        cflags = foot_contact_state.get("contact", {}).get(frame, {})
+        if not (cflags.get("l") or cflags.get("r")):
+            continue
         if low > 0.25:
             continue
         err = low - target
@@ -768,8 +811,43 @@ def main():
         )
     foot_contact_state = None
     if foot_zmin is not None and rest_ankle is not None:
-        foot_contact_state = {"data_floor": foot_zmin * hip_scale, "rest_ankle_z": rest_ankle}
-        print(f"  Foot contact: data floor {foot_zmin * hip_scale:.3f}, rest ankle {rest_ankle:.3f}")
+        # フットコンタクト検出: 足ごとに独立に判定する。
+        # 従来は「両足の低い方」が接地帯にあるかだけを見ていたため、
+        # 非接地フレーム（f135等の空中局面）まで接地と誤判定し過剰吸着していた。
+        # 高さ閾値（床+8cm）に加え垂直速度（<3cm/f）を条件とし、
+        # いったん接地したら床+15cmを超えるまで継続するヒステリシスで
+        # フレーム間のチャタリングを抑える。
+        floor = foot_zmin * hip_scale
+        series = {"l": [], "r": []}
+        for f in range(frame_start, frame_end + 1):
+            p = get_bvh_positions(bvh_arm, f)
+            series["l"].append(p["LFoot"].copy() if "LFoot" in p else None)
+            series["r"].append(p["RFoot"].copy() if "RFoot" in p else None)
+        contact = {}
+        for side, key in (("l", "LFoot"), ("r", "RFoot")):
+            in_contact = False
+            for i, fp in enumerate(series[side]):
+                f = frame_start + i
+                if fp is None:
+                    contact.setdefault(f, {})[side] = False
+                    continue
+                z = fp.z * hip_scale
+                vz = 0.0
+                if 0 < i < len(series[side]) - 1 and series[side][i+1] is not None and series[side][i-1] is not None:
+                    vz = abs((series[side][i+1].z - series[side][i-1].z) * hip_scale) / 2.0
+                if in_contact:
+                    in_contact = z <= floor + 0.15
+                else:
+                    in_contact = z <= floor + 0.08 and vz <= 0.03
+                contact.setdefault(f, {})[side] = in_contact
+        n_contact = sum(1 for f in contact.values() if f["l"] or f["r"])
+        foot_contact_state = {
+            "data_floor": floor,
+            "rest_ankle_z": rest_ankle,
+            "contact": contact,
+            "anchors": {},
+        }
+        print(f"  Foot contact: data floor {floor:.3f}, rest ankle {rest_ankle:.3f}, contact frames {n_contact}/{frame_end - frame_start + 1}")
 
     # 3. リターゲティング
     print("Retargeting...")
