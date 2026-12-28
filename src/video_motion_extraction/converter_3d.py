@@ -1,8 +1,13 @@
 """Converter3D: 2D→3D変換コンポーネント."""
 
+import errno
 import json
+import os
+import stat
+from contextlib import suppress
 from pathlib import Path
 from typing import Dict, List, Optional
+from uuid import uuid4
 
 import numpy as np
 from scipy.ndimage import gaussian_filter
@@ -26,9 +31,60 @@ from video_motion_extraction.models import (
     Motion3DFrame,
     Pose2DSequence,
 )
-from video_motion_extraction.quaternion_utils import positions_to_quaternions
+from video_motion_extraction.quaternion_utils import estimate_pelvis_rotation, positions_to_quaternions
 from video_motion_extraction.validators import validate_output_path
 from video_motion_extraction.videopose3d_model import load_videopose3d_model
+
+
+def _write_output(output_path: str, text: str) -> None:
+    """同じディレクトリで書き込みを完了してから出力先を置換する。"""
+    created: List[Path] = []
+    temporary = None
+    try:
+        path = Path(output_path)
+        try:
+            mode = path.stat().st_mode
+        except FileNotFoundError:
+            mode = None
+        else:
+            if stat.S_ISDIR(mode):
+                raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), output_path)
+            # 親への書き込み権限だけで読み取り専用ファイルを置換しない。
+            if not stat.S_ISREG(mode) or not os.access(path, os.W_OK):
+                raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), output_path)
+
+        missing = []
+        for parent in path.parents:
+            if parent.exists():
+                break
+            missing.append(parent)
+        for parent in reversed(missing):
+            try:
+                parent.mkdir()
+            except FileExistsError:
+                if not parent.is_dir():
+                    raise
+            else:
+                created.append(parent)
+
+        candidate = path.parent / f".{uuid4().hex}.tmp"
+        fd = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if mode is not None else 0o666)
+        temporary = candidate
+        with os.fdopen(fd, "w") as stream:
+            stream.write(text)
+        if mode is not None:
+            temporary.chmod(mode & 0o777)
+        temporary.replace(path)
+        temporary = None
+        created.clear()
+    except OSError as exc:
+        raise OSError(exc.errno, exc.strerror, output_path) from exc
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+        for parent in reversed(created):
+            with suppress(OSError):
+                parent.rmdir()
 
 
 def camera_to_world(positions: np.ndarray) -> np.ndarray:
@@ -412,7 +468,22 @@ class Converter3D:
             ai_todo=["validate_path", "select_format", "write_file"],
         )
         # 出力パスのパストラバーサル検証
-        validate_output_path(output_path)
+        output_path = str(validate_output_path(output_path))
+
+        motion_data.validate_fps()
+        if not motion_data.frames:
+            raise ValueError(f"Cannot export motion without frames: {output_path}")
+        num_joints = len(motion_data.joint_names)
+        for frame in motion_data.frames:
+            if frame.positions.shape != (num_joints, 3) or frame.rotations.shape != (num_joints, 4):
+                raise ValueError(
+                    f"Invalid joint data in frame {frame.frame_id}: expected {num_joints} joints, "
+                    f"got positions {frame.positions.shape} and rotations {frame.rotations.shape}: {output_path}"
+                )
+            if not np.isfinite(frame.positions).all():
+                raise ValueError(f"Non-finite joint position in frame {frame.frame_id}: {output_path}")
+            if not np.isfinite(frame.rotations).all():
+                raise ValueError(f"Non-finite joint rotation in frame {frame.frame_id}: {output_path}")
 
         fmt = format.lower()
         if fmt == "json":
@@ -440,7 +511,7 @@ class Converter3D:
                 for frame in motion_data.frames
             ],
         }
-        Path(output_path).write_text(json.dumps(payload, indent=2))
+        _write_output(output_path, json.dumps(payload, indent=2))
 
     def _export_bvh(self, motion_data: Motion3DData, output_path: str) -> None:
         hierarchy = motion_data.joint_hierarchy
@@ -494,7 +565,7 @@ class Converter3D:
         # MOTIONセクション
         lines.append("MOTION")
         lines.append(f"Frames: {len(motion_data.frames)}")
-        frame_time = 1.0 / motion_data.fps if motion_data.fps > 0 else 0.033
+        frame_time = 1.0 / motion_data.fps
         lines.append(f"Frame Time: {frame_time:.6f}")
 
         # OFFSET=0, End Site Y方向 → bone_rest_matrix ≈ I
@@ -518,7 +589,7 @@ class Converter3D:
 
             lines.append(" ".join(values))
 
-        Path(output_path).write_text("\n".join(lines))
+        _write_output(output_path, "\n".join(lines))
 
     def _export_bvh_hierarchical(self, motion_data: Motion3DData, output_path: str) -> None:
         """階層構造付きBVH出力."""
@@ -544,15 +615,43 @@ class Converter3D:
 
         _collect_order(root)
 
-        # ボーンオフセットを最初のフレームから計算
-        first_frame = motion_data.frames[0]
         name_to_idx = {name: i for i, name in enumerate(joint_names)}
+        initial = motion_data.frames[0].positions
+        rest = initial
+        # 先頭の左右股関節が重なると固定OFFSETから旋回を復元できない。
+        # 左右のOFFSETが相殺しないよう、両側が有効な同一姿勢を優先する。
+        if (
+            root == "Hip"
+            and {"LHip", "RHip"}.issubset(children[root])
+            and np.array_equal(rest[name_to_idx["LHip"]], rest[name_to_idx["RHip"]])
+        ):
+            hips = [name_to_idx["LHip"], name_to_idx["RHip"]]
+            for frame in motion_data.frames:
+                positions = frame.positions
+                if estimate_pelvis_rotation(positions, joint_names) is None:
+                    continue
+                # 両側が揃わない系列でも、最初に推定できた向きは残す。
+                if rest is initial:
+                    rest = positions
+                if all(not np.array_equal(positions[i], positions[name_to_idx[root]]) for i in hips):
+                    rest = positions
+                    break
 
         def _bone_offset(child: str, parent: str) -> np.ndarray:
             ci = name_to_idx.get(child, 0)
             pi = name_to_idx.get(parent, 0)
+            # 左右股関節だけは別フレームのOFFSETを混ぜない。
+            if (
+                rest is not initial
+                and child not in ("LHip", "RHip")
+                and np.array_equal(rest[ci], rest[pi])
+            ):
+                for frame in motion_data.frames:
+                    positions = frame.positions
+                    if not np.array_equal(positions[ci], positions[pi]):
+                        return positions[ci] - positions[pi]
             # 世界座標のまま（要件 8.5）
-            return first_frame.positions[ci] - first_frame.positions[pi]
+            return rest[ci] - rest[pi]
 
         lines: List[str] = ["HIERARCHY"]
 
@@ -595,11 +694,13 @@ class Converter3D:
             joint: np.array([_bone_offset(child, joint) for child in children[joint]])
             for joint in ordered_joints if children[joint]
         }
+        # 直下の全OFFSETがゼロなら子の方向からルート回転を推定できない。
+        use_root_rotation = root in offsets and not offsets[root].any()
 
         # MOTIONセクション
         lines.append("MOTION")
         lines.append(f"Frames: {len(motion_data.frames)}")
-        frame_time = 1.0 / motion_data.fps if motion_data.fps > 0 else 0.033
+        frame_time = 1.0 / motion_data.fps
         lines.append(f"Frame Time: {frame_time:.6f}")
 
         for frame in motion_data.frames:
@@ -614,7 +715,12 @@ class Converter3D:
             for joint in ordered_joints:
                 parent = Rotation.identity() if joint == root else world[hierarchy[joint]]
                 local = Rotation.identity()
-                if children[joint]:
+                if joint == root and use_root_rotation:
+                    # 入力は wxyz、SciPy は xyzw。
+                    quat = frame.rotations[root_idx]
+                    if np.linalg.norm(quat) > 1e-8:
+                        local = Rotation.from_quat(np.roll(quat, -1))
+                elif children[joint]:
                     origin = frame.positions[name_to_idx[joint]]
                     vectors = frame.positions[child_indices[joint]] - origin
                     local = self._bvh_local_rotation(offsets[joint], parent.inv().apply(vectors))
@@ -624,20 +730,35 @@ class Converter3D:
 
             lines.append(" ".join(values))
 
-        Path(output_path).write_text("\n".join(lines))
+        _write_output(output_path, "\n".join(lines))
 
     def _export_bvh_flat(self, motion_data: Motion3DData, output_path: str) -> None:
         """フラット構造BVH出力（既存互換）."""
+        offsets = None
+        if self._config.bvh_mode == "position" and motion_data.joint_names:
+            # 相対位置が一定なら従来の回転チャンネルと固定OFFSETで表現できる。
+            first = motion_data.frames[0].positions
+            offsets = first[1:] - first[0]
+            for frame in motion_data.frames:
+                relative = frame.positions[1:] - frame.positions[0]
+                if not np.allclose(relative, offsets, rtol=0, atol=1e-8):
+                    self._export_bvh_position(motion_data, output_path)
+                    return
+
         lines = ["HIERARCHY", f"ROOT {motion_data.joint_names[0] if motion_data.joint_names else 'root'}"]
         lines.append("{")
         lines.append("  OFFSET 0.0 0.0 0.0")
         channels = "CHANNELS 6 Xposition Yposition Zposition Xrotation Yrotation Zrotation"
         lines.append(f"  {channels}")
 
-        for jname in motion_data.joint_names[1:]:
+        for i, jname in enumerate(motion_data.joint_names[1:]):
             lines.append(f"  JOINT {jname}")
             lines.append("  {")
-            lines.append("    OFFSET 1.0 0.0 0.0")
+            if offsets is None:
+                lines.append("    OFFSET 1.0 0.0 0.0")
+            else:
+                x, y, z = offsets[i]
+                lines.append(f"    OFFSET {x:.6f} {y:.6f} {z:.6f}")
             lines.append("    CHANNELS 3 Xrotation Yrotation Zrotation")
             lines.append("    End Site")
             lines.append("    {")
@@ -654,18 +775,19 @@ class Converter3D:
         lines.append("}")
         lines.append("MOTION")
         lines.append(f"Frames: {len(motion_data.frames)}")
-        frame_time = 1.0 / motion_data.fps if motion_data.fps > 0 else 0.033
+        frame_time = 1.0 / motion_data.fps
         lines.append(f"Frame Time: {frame_time:.6f}")
 
         for frame in motion_data.frames:
             pos = frame.positions[0] if frame.positions.shape[0] > 0 else np.zeros(3)
             # 世界座標のまま（要件 8.5）
-            values = [f"{pos[0]:.4f}", f"{pos[1]:.4f}", f"{pos[2]:.4f}"]
+            precision = 6 if offsets is not None else 4
+            values = [f"{value:.{precision}f}" for value in pos]
             for _ in range(frame.rotations.shape[0]):
                 values.extend(["0.0000", "0.0000", "0.0000"])
             lines.append(" ".join(values))
 
-        Path(output_path).write_text("\n".join(lines))
+        _write_output(output_path, "\n".join(lines))
 
     @staticmethod
     def _bvh_local_rotation(offsets: np.ndarray, targets: np.ndarray) -> Rotation:
@@ -704,4 +826,4 @@ class Converter3D:
             lines.append(f"  Frame {frame.frame_id}: {pos}")
         lines.append("}")
 
-        Path(output_path).write_text("\n".join(lines))
+        _write_output(output_path, "\n".join(lines))

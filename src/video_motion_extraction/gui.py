@@ -1,7 +1,6 @@
 """Gradio WebUI."""
 
 import os
-import tempfile
 from typing import Optional, Tuple
 
 from video_motion_extraction import logger
@@ -70,13 +69,10 @@ def process_video(
             on_progress=lambda step, progress, message: log_lines.append(message),
         )
 
-        suffix = f".{output_format}"
-        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix, prefix="vme_")
-        extractor.export(result.motion_3d, tmp.name, output_format)
-        tmp.close()
+        output_path = extractor.export_temp(result.motion_3d, output_format)
 
         log_lines.append(f"Done! Exported as {output_format}")
-        return tmp.name, "\n".join(log_lines)
+        return output_path, "\n".join(log_lines)
 
     except Exception as exc:
         logger.error("gui.process_video", what="Pipeline failed", why=str(exc), how="Check input and parameters")

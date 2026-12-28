@@ -8,7 +8,9 @@ ComfyUI-Video2MotionCapture 等との比較は docs/motion-benchmark.md を参�
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import shutil
 import sys
 import tempfile
 import time
@@ -70,6 +72,10 @@ def benchmark_video(
     fps: float,
     bvh_mode: str,
     root_motion_scale: float,
+    batch_size: int,
+    device: Optional[str] = None,
+    strict: Optional[bool] = None,
+    artifact_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """1本の動画を処理してメトリクス辞書を返す."""
     if not video_path.is_file():
@@ -83,18 +89,31 @@ def benchmark_video(
         if j in name_to_idx
     ]
 
-    options = PipelineOptions(
-        fps=fps,
-        bvh_mode=bvh_mode,
-        root_motion_scale=root_motion_scale,
-    )
+    option_kwargs: Dict[str, Any] = {
+        "fps": fps,
+        "bvh_mode": bvh_mode,
+        "root_motion_scale": root_motion_scale,
+        "batch_size": batch_size,
+    }
+    if device is not None:
+        option_kwargs["device"] = device
+    if strict is not None:
+        option_kwargs["strict"] = strict
+    options = PipelineOptions(**option_kwargs)
     extractor = MotionExtractor(options)
 
+    artifact_path: Optional[Path] = None
     t0 = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="vme_bench_") as tmpdir:
         bvh_path = Path(tmpdir) / f"{video_path.stem}.bvh"
         result = extractor.process(str(video_path))
         extractor.export(result.motion_3d, str(bvh_path), "bvh")
+
+        if artifact_dir is not None:
+            artifact_dir.mkdir(parents=True, exist_ok=True)
+            artifact_ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            artifact_path = artifact_dir / f"{video_path.stem}_{artifact_ts}.bvh"
+            shutil.copy2(bvh_path, artifact_path)
 
         root_yaw_range: Optional[float] = None
         root_yaw_nonzero: Optional[bool] = None
@@ -123,9 +142,17 @@ def benchmark_video(
         "fps": result.motion_3d.fps,
         "quality_score": round(result.motion_3d.quality_score or 0.0, 4),
         "bvh_mode": bvh_mode,
+        "batch_size": batch_size,
+        "device": device or "default",
+        "strict": strict if strict is not None else "default",
         "foot_slide_proxy": round(_foot_slide_proxy(positions, foot_indices), 6),
         "joint_jitter": round(_joint_jitter(positions, key_indices), 6),
     }
+
+    if artifact_path is not None:
+        metrics["bvh_artifact"] = str(artifact_path)
+        metrics["bvh_sha256"] = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+        metrics["bvh_bytes"] = artifact_path.stat().st_size
 
     if root_yaw_range is not None:
         metrics["root_yaw_range_deg"] = root_yaw_range
@@ -145,6 +172,27 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="BVH export mode (rotation enables root yaw metrics)",
     )
     parser.add_argument("--root-motion-scale", type=float, default=2.5)
+    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--device", default=None, help="auto/cpu/cuda/cuda:N（省略時は環境デフォルト）")
+    strict_group = parser.add_mutually_exclusive_group()
+    strict_group.add_argument(
+        "--strict",
+        dest="strict",
+        action="store_true",
+        help="モデル未ロード時に失敗させる（省略時は環境デフォルト）",
+    )
+    strict_group.add_argument(
+        "--no-strict",
+        dest="strict",
+        action="store_false",
+        help="モデル未ロード時にスタブへのフォールバックを許可する",
+    )
+    parser.set_defaults(strict=None)
+    parser.add_argument(
+        "--keep-bvh",
+        action="store_true",
+        help="計測したBVHを output-dir/bvh 配下に保存する",
+    )
     parser.add_argument(
         "--output-dir",
         type=Path,
@@ -163,6 +211,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                 fps=args.fps,
                 bvh_mode=args.bvh_mode,
                 root_motion_scale=args.root_motion_scale,
+                batch_size=args.batch_size,
+                device=args.device,
+                strict=args.strict,
+                artifact_dir=args.output_dir / "bvh" if args.keep_bvh else None,
             )
         except Exception as exc:
             report = {

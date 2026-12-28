@@ -55,18 +55,27 @@ pip install -e ".[dev]"
 
 ### GPU推論に必要な依存関係
 
-```bash
-# PyTorch (CUDA)
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu118
+GPU実測で確認済みの組合せは Python 3.10 + CUDA 12.1 用 PyTorch です。OpenMMLab 側は mmcv 2.2 未満が必要なため、最新版を無指定で入れずに次の版をそろえてください。
 
-# MMPose (2Dポーズ推定)
+```bash
+# 検証済みバージョン例（Python 3.10）
+pip install torch==2.1.0 torchvision==0.16.0 --index-url https://download.pytorch.org/whl/cu121
 pip install -U openmim
-mim install mmengine mmcv mmdet mmpose
-pip install xtcocotools chumpy json-tricks munkres
+mim install mmengine==0.10.7 mmcv==2.1.0 mmdet==3.3.0 mmpose==1.3.2
+pip install numpy==1.26.4 scipy==1.15.3 opencv-python==4.10.0.84 setuptools==80.10.2
+pip install xtcocotools json-tricks munkres six
+
+# chumpy 0.70 が pip 新規版の内部API変更で失敗する場合
+pip install pip==23.3.2
+pip install --no-deps --no-build-isolation chumpy==0.70
+# 最後に依存側で巻き戻った場合は numpy/setuptools を再固定
+pip install numpy==1.26.4 setuptools==80.10.2
 
 # VideoPose3D モデル重み
 # pretrained_h36m_cpn.bin を プロジェクトルートに配置
 ```
+
+GPU計測では `--device cuda --strict` を指定し、モデル未ロード時のスタブ出力を計測結果として扱わないでください。標準手順は `docs/motion-benchmark.md` を参照してください。
 
 ### 依存ライブラリ一覧
 

@@ -7,7 +7,9 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query, UploadFile
+from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, StreamingResponse
+from typing_extensions import Annotated
 
 from video_motion_extraction.api.history_db import (
     delete_history,
@@ -33,6 +35,12 @@ from video_motion_extraction.validators import ALLOWED_VIDEO_EXTENSIONS
 from video_motion_extraction.video_extractor import VideoExtractor
 
 router = APIRouter(prefix="/api")
+
+# 発行時の12桁の短縮IDと通常のUUIDを受け付ける。
+JobId = Annotated[
+    str,
+    PathParam(pattern=r"^(?:[0-9a-fA-F]{12}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$"),
+]
 
 # アップロード先ディレクトリ
 _upload_dir = Path(tempfile.mkdtemp(prefix="vme_uploads_"))
@@ -127,7 +135,7 @@ async def process_video(request: ProcessingRequest):
 
 
 @router.get("/jobs/{job_id}/status")
-async def job_status_sse(job_id: str):
+async def job_status_sse(job_id: JobId):
     """SSEで進捗ストリーミング."""
 
     async def event_generator():
@@ -157,7 +165,7 @@ async def job_status_sse(job_id: str):
 
 
 @router.get("/jobs/{job_id}/result")
-async def download_result(job_id: str):
+async def download_result(job_id: JobId):
     """結果ファイルダウンロード."""
     job = get_job(job_id)
     if not job:
@@ -193,7 +201,7 @@ async def stream_video(video_id: str):
 
 
 @router.get("/bvh/{job_id}")
-async def get_bvh_text(job_id: str):
+async def get_bvh_text(job_id: JobId):
     """BVHテキスト取得（Three.js用）."""
     job = get_job(job_id)
     if not job:

@@ -43,6 +43,37 @@ python scripts/benchmark_motion.py \
 
 出力: `data/benchmark/reports/<clip_stem>_<timestamp>.json`
 
+### GPU実測プロトコル
+
+性能・品質の検収では、スタブへフォールバックしないことを明示して同条件再測定できる形で実行します。
+
+```bash
+# NVIDIAドライバとPyTorch側のCUDA認識を確認
+nvidia-smi
+python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+
+# strict + CUDA + BVH証跡保存で計測
+python scripts/benchmark_motion.py \
+  data/input/test_clip.mp4 \
+  --fps 25 \
+  --bvh-mode rotation \
+  --device cuda \
+  --strict \
+  --batch-size 32 \
+  --keep-bvh \
+  --output-dir data/benchmark/reports
+```
+
+記録するもの:
+
+- `processing_time_sec`, `frame_count`, `quality_score`, `root_yaw_range_deg`
+- `bvh_artifact`, `bvh_sha256`, `bvh_bytes`（`--keep-bvh` 指定時）
+- GPU利用率・メモリ、実行環境、入力動画、対象コミットSHA
+
+実測できなかった項目は推測で合格にせず、原因と残件を計測記録へ明記します。同じ入力・同じコード版での比較以外は性能差の根拠にしません。
+
+2026-12-28 の参考実測（Tesla T4、Python 3.10、torch 2.1.0+cu121、mmcv 2.1.0、mmpose 1.3.2、入力 `test_clip.mp4` 283フレーム）では、strict実モデル出力で quality score 0.675、BVH 283行が得られました。GPU環境差があるため、この数値は環境確認用の参考値であり合格閾値ではありません。
+
 ### 収集メトリクス
 
 | メトリクス | 説明 |
