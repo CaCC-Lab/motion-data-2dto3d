@@ -161,25 +161,36 @@ class PoseEstimator:
         )
         for batch_start in range(0, len(frames), batch_size):
             batch = frames[batch_start:batch_start + batch_size]
-            results = iter(self._inferencer(batch, return_vis=False))
+            try:
+                samples = self._run_pose_model_batch(batch, batch_size)
+            except (AttributeError, TypeError) as exc:
+                logger.warning(
+                    "_infer_batch_real",
+                    context={"status": "fallback_to_mmpose_inferencer", "reason": str(exc)},
+                    ai_todo=["check_mmpose_version_compatibility"],
+                )
+                samples = None
 
-            for i, image in enumerate(batch):
-                result = next(results, None)
-                person = result.get("predictions", result) if result else None
-                while isinstance(person, list) and person:
-                    person = person[0]
-                if not isinstance(person, dict) or person.get("keypoints") is None:
+            if samples is None:
+                yield from self._run_mmpose_inferencer_batch(batch, batch_start, batch_size)
+                continue
+
+            for i, (image, sample) in enumerate(zip(batch, samples)):
+                pred_instances = getattr(sample, "pred_instances", None)
+                keypoints_value = getattr(pred_instances, "keypoints", None)
+                if keypoints_value is None:
                     yield None
                     continue
 
-                keypoints = np.array(person["keypoints"], dtype=np.float32)
+                keypoints = np.asarray(self._tensor_to_numpy(keypoints_value), dtype=np.float32)
                 if not keypoints.size:
                     yield None
                     continue
-                scores = np.array(
-                    person.get("keypoint_scores", np.ones(17) * 0.5),
-                    dtype=np.float32,
-                )
+                scores_value = getattr(pred_instances, "keypoint_scores", None)
+                if scores_value is None:
+                    scores = np.ones(17, dtype=np.float32) * 0.5
+                else:
+                    scores = np.asarray(self._tensor_to_numpy(scores_value), dtype=np.float32)
 
                 if keypoints.ndim == 3:
                     keypoints = keypoints[0]
@@ -193,6 +204,108 @@ class PoseEstimator:
                     confidence=np.clip(scores[:17], 0.0, 1.0),
                     bounding_box=BoundingBox(0.0, 0.0, float(w), float(h)),
                 )
+
+    def _run_pose_model_batch(
+        self, frames: List[np.ndarray], batch_size: int
+    ) -> List[object]:
+        """人物検出とポーズ推定をフレーム単位でバッチ実行する."""
+        pose_inferencer = getattr(self._inferencer, "inferencer", self._inferencer)
+        detector = pose_inferencer.detector
+        pipeline = pose_inferencer.pipeline
+        collate_fn = pose_inferencer.collate_fn
+        model = pose_inferencer.model
+
+        from mmpose.evaluation.functional import nms
+
+        detection_results = detector(
+            frames,
+            batch_size=batch_size,
+            return_datasamples=True,
+            no_save_pred=True,
+            no_save_vis=True,
+        )["predictions"]
+        if len(detection_results) != len(frames):
+            raise RuntimeError(
+                f"Detection result count mismatch: {len(detection_results)} != {len(frames)}"
+            )
+
+        data_infos = []
+        for index, (frame, detection) in enumerate(zip(frames, detection_results)):
+            pred_instance = detection.pred_instances.cpu().numpy()
+            detected_bboxes = np.concatenate(
+                (pred_instance.bboxes, pred_instance.scores[:, None]),
+                axis=1,
+            )
+            label_mask = np.zeros(len(detected_bboxes), dtype=np.uint8)
+            for cat_id in pose_inferencer.det_cat_ids:
+                label_mask = np.logical_or(label_mask, pred_instance.labels == cat_id)
+            detected_bboxes = detected_bboxes[
+                np.logical_and(label_mask, pred_instance.scores > 0.3)
+            ]
+            detected_bboxes = detected_bboxes[nms(detected_bboxes, 0.3)]
+
+            data_info = dict(img=frame, img_path=f"{index}.jpg".rjust(10, "0"))
+            data_info.update(model.dataset_meta)
+            if len(detected_bboxes) > 0:
+                bbox = detected_bboxes[0]
+                data_info["bbox"] = bbox[None, :4]
+                data_info["bbox_score"] = bbox[4:5]
+            else:
+                h, w = frame.shape[:2]
+                data_info["bbox"] = np.array([[0, 0, w, h]], dtype=np.float32)
+                data_info["bbox_score"] = np.ones(1, dtype=np.float32)
+            data_infos.append(pipeline(data_info))
+
+        if not data_infos:
+            return []
+        batch = collate_fn(data_infos)
+        samples = list(pose_inferencer.forward(batch, merge_results=False))
+        if len(samples) != len(data_infos):
+            raise RuntimeError(
+                f"Pose result count mismatch: {len(samples)} != {len(data_infos)}"
+            )
+        return samples
+
+    def _run_mmpose_inferencer_batch(
+        self, frames: List[np.ndarray], batch_start: int, batch_size: int
+    ) -> Iterator[Optional[Pose2DFrame]]:
+        results = iter(self._inferencer(frames, return_vis=False, batch_size=batch_size))
+        for i, image in enumerate(frames):
+            result = next(results, None)
+            person = result.get("predictions", result) if result else None
+            while isinstance(person, list) and person:
+                person = person[0]
+            if not isinstance(person, dict) or person.get("keypoints") is None:
+                yield None
+                continue
+
+            keypoints = np.array(person["keypoints"], dtype=np.float32)
+            if not keypoints.size:
+                yield None
+                continue
+            scores = np.array(
+                person.get("keypoint_scores", np.ones(17) * 0.5),
+                dtype=np.float32,
+            )
+
+            if keypoints.ndim == 3:
+                keypoints = keypoints[0]
+            if scores.ndim == 2:
+                scores = scores[0]
+
+            h, w = image.shape[:2]
+            yield Pose2DFrame(
+                frame_id=batch_start + i,
+                keypoints=keypoints[:17, :2],
+                confidence=np.clip(scores[:17], 0.0, 1.0),
+                bounding_box=BoundingBox(0.0, 0.0, float(w), float(h)),
+            )
+
+    @staticmethod
+    def _tensor_to_numpy(value):
+        if hasattr(value, "detach"):
+            return value.detach().cpu().numpy()
+        return value
 
     def _infer_batch_stub(
         self, frames: List[np.ndarray], batch_size: int
