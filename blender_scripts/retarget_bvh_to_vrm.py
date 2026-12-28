@@ -503,18 +503,30 @@ def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int, hip_scale: float
                 # 接地開始時の足首XYをアンカーとし、接地中はアンカーからの
                 # ずれ分だけHips水平を戻す。補正は±20cmに制限。
                 anchors = foot_contact_state["anchors"]
+                smooth = foot_contact_state.setdefault("xy_smooth", {"x": 0.0, "y": 0.0})
                 if contact_side not in anchors:
                     anchors[contact_side] = (ank_pos.x, ank_pos.y)
+                    tx = ty = 0.0
                 else:
                     ax, ay = anchors[contact_side]
-                    hx = max(-0.20, min(0.20, ank_pos.x - ax))
-                    hy = max(-0.20, min(0.20, ank_pos.y - ay))
-                    delta.x -= hx
-                    delta.y -= hy
+                    tx = max(-0.20, min(0.20, ank_pos.x - ax))
+                    ty = max(-0.20, min(0.20, ank_pos.y - ay))
+                # 接地開始・離地遷移でのXY補正ステップが滑りスパイク
+                # （Bで20cm級実測）を生むため、目標補正量を時系列ローパス
+                # （前フレーム70% + 新規30%）で平滑化しクロスフェード相当とする。
+                smooth["x"] = 0.7 * smooth["x"] + 0.3 * tx
+                smooth["y"] = 0.7 * smooth["y"] + 0.3 * ty
+                delta.x -= smooth["x"]
+                delta.y -= smooth["y"]
             else:
-                # 非接地: アンカーを解除
+                # 非接地: アンカーを解除し、平滑補正もゼロへ減衰させる
                 foot_contact_state["anchors"].pop("l", None)
                 foot_contact_state["anchors"].pop("r", None)
+                smooth = foot_contact_state.setdefault("xy_smooth", {"x": 0.0, "y": 0.0})
+                smooth["x"] *= 0.7
+                smooth["y"] *= 0.7
+                delta.x -= smooth["x"]
+                delta.y -= smooth["y"]
         vrm_arm.location = delta
         vrm_arm.keyframe_insert(data_path="location", frame=frame)
 
@@ -680,15 +692,20 @@ def precise_sole_grounding(vrm_arm, frame_start, frame_end, foot_contact_state):
             ev.to_mesh_clear()
         if low is None:
             continue
-        # 接地相のみ補正する（非接地フレームへの過剰吸着を防ぐ）。
-        # フットコンタクト検出で接地と判定されたフレームに限り、
-        # なおかつ靴底が0.25m以下の場合のみ適用する。
+        # 接地相では靴底をtarget(5mm)へ精密接地し、非接地相でも貫通
+        # （low < target）は物理的にあり得ないため常にゼロ方向へ補正する。
+        # 非接地相では浮遊高さは変えず貫通分のみを解消するため、
+        # データの床レベル推定に依存しない（org/refined双方で成立する）。
         cflags = foot_contact_state.get("contact", {}).get(frame, {})
-        if not (cflags.get("l") or cflags.get("r")):
-            continue
-        if low > 0.25:
-            continue
-        err = low - target
+        in_contact = bool(cflags.get("l") or cflags.get("r"))
+        if in_contact:
+            if low > 0.25:
+                continue
+            err = low - target
+        else:
+            if low >= target:
+                continue
+            err = low - target
         if abs(err) > 0.002:
             vrm_arm.location.z -= err
             vrm_arm.keyframe_insert(data_path="location", frame=frame)
