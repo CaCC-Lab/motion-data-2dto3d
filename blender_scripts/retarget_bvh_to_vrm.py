@@ -403,7 +403,7 @@ def compute_face_rotation(vrm_arm, face_world_dir):
     return f_local.rotation_difference(local_target)
 
 
-def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int):
+def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int, hip_scale: float = 1.0):
     """1フレーム分のリターゲティング."""
     pos = get_bvh_positions(bvh_arm, frame)
 
@@ -413,7 +413,7 @@ def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int):
 
     # Hips位置: BVH位置 - VRMレスト位置 = 差分
     if "Hip" in pos:
-        delta = pos["Hip"] - hips_rest_pos
+        delta = pos["Hip"] * hip_scale - hips_rest_pos
         vrm_arm.location = delta
         vrm_arm.keyframe_insert(data_path="location", frame=frame)
 
@@ -570,10 +570,24 @@ def main():
     total_frames = frame_end - frame_start + 1
     print(f"  Frames: {frame_start}-{frame_end} ({total_frames})")
 
+    # 体格スケール: データ(成人)とアバターの脚長比でHips並進をスケーリング。
+    # 位置のみリターゲットでは股関節の絶対高がデータスケールのままだと
+    # 脚の短いアバターの足底が床に届かず常時浮遊するため、レストHips高さと
+    # セットアップ期のデータHips高さの比で並進を縮尺する（標準的なリターゲット手法）。
+    setup_end = min(frame_start + 29, frame_end)
+    hip_heights = []
+    for f in range(frame_start, setup_end + 1):
+        p = get_bvh_positions(bvh_arm, f)
+        if "Hip" in p:
+            hip_heights.append(p["Hip"].z)
+    data_hip_ref = sum(hip_heights) / len(hip_heights) if hip_heights else hips_rest_pos.z
+    hip_scale = (hips_rest_pos.z / data_hip_ref) if data_hip_ref > 1e-6 else 1.0
+    print(f"  Hip scale: {hip_scale:.3f} (avatar rest {hips_rest_pos.z:.3f} / data ref {data_hip_ref:.3f})")
+
     # 3. リターゲティング
     print("Retargeting...")
     for frame in range(frame_start, frame_end + 1):
-        retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame)
+        retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame, hip_scale)
         if (frame - frame_start) % 50 == 0:
             print(f"  {(frame - frame_start) / total_frames * 100:.0f}% (frame {frame})")
     print("  100%")
