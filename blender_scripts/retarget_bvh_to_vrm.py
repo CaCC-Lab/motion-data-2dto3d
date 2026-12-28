@@ -375,6 +375,34 @@ def compute_spine_twist(pos):
     return twist_angle
 
 
+def compute_face_rotation(vrm_arm, face_world_dir):
+    """頭部ボーンの回転を、データの顔方向(Head→Nose)に整合させる。
+
+    レスト姿勢で顔はワールド+Yを向く(メッシュ4方向レンダリングで実測確認)。
+    従来は頭部ボーンをidentity固定としており、前傾時に顔が解剖学と無関係な
+    方向へ固定され「顔上向き」に見えた。BVH位置データの鼻位置で顔方向を
+    データ駆動にする。
+    """
+    pbone = vrm_arm.pose.bones.get("J_Bip_C_Head")
+    if not pbone or face_world_dir is None or face_world_dir.length < 1e-8:
+        return Quaternion()
+    if pbone.parent:
+        parent_world = vrm_arm.matrix_world @ pbone.parent.matrix
+    else:
+        parent_world = vrm_arm.matrix_world
+    rest_offset = pbone.bone.parent.matrix_local.inverted() @ pbone.bone.matrix_local
+    M = parent_world @ rest_offset
+    local_target = M.to_3x3().inverted() @ face_world_dir
+    if local_target.length < 1e-8:
+        return Quaternion()
+    face_arm = vrm_arm.matrix_world.to_3x3().inverted() @ Vector((0, 1, 0))
+    f_local = pbone.bone.matrix_local.to_3x3().inverted() @ face_arm
+    if f_local.length < 1e-8:
+        return Quaternion()
+    f_local.normalize()
+    return f_local.rotation_difference(local_target)
+
+
 def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int):
     """1フレーム分のリターゲティング."""
     pos = get_bvh_positions(bvh_arm, frame)
@@ -409,7 +437,9 @@ def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int):
         rot = compute_limb_rotation(vrm_arm, "J_Bip_C_Neck", neck_dir)
         set_bone_rot(vrm_arm, "J_Bip_C_Neck", rot, frame)
 
-    set_bone_rot(vrm_arm, "J_Bip_C_Head", Quaternion(), frame)
+    face_dir = direction(pos, "Head", "Nose")
+    frot = compute_face_rotation(vrm_arm, face_dir)
+    set_bone_rot(vrm_arm, "J_Bip_C_Head", frot, frame)
     update_pose()
 
     # === Level 3: Shoulders ===
