@@ -1,0 +1,109 @@
+{
+  "selected_weights": {
+    "velocity_weight": 3000.0,
+    "acceleration_weight": 30000.0
+  },
+  "selected_peak": {
+    "max_joint_acceleration": 0.06487062887458961,
+    "center_array_index": 199,
+    "center_frame_1based": 200,
+    "joint_index": 3,
+    "joint_name": "RFoot",
+    "vector_xyz": [
+      0.013298122212290764,
+      0.062296152114868164,
+      0.012269794940948486
+    ],
+    "camera_plane_u_component": 0.011913949229333072,
+    "camera_plane_v_component": -0.06373555904764491,
+    "depth_component": -0.0020086854481927117
+  },
+  "rfoot_2d_evidence_around_peak": [
+    {
+      "array_index": 197,
+      "frame_1based": 198,
+      "xy": [
+        999.4445190429688,
+        773.3578491210938
+      ],
+      "confidence": 0.9115327596664429
+    },
+    {
+      "array_index": 198,
+      "frame_1based": 199,
+      "xy": [
+        1014.5082397460938,
+        793.7649536132812
+      ],
+      "confidence": 0.906090259552002
+    },
+    {
+      "array_index": 199,
+      "frame_1based": 200,
+      "xy": [
+        1033.993896484375,
+        803.8173828125
+      ],
+      "confidence": 0.8434949517250061
+    },
+    {
+      "array_index": 200,
+      "frame_1based": 201,
+      "xy": [
+        1057.86767578125,
+        782.946533203125
+      ],
+      "confidence": 0.8432528972625732
+    },
+    {
+      "array_index": 201,
+      "frame_1based": 202,
+      "xy": [
+        1083.1959228515625,
+        755.700439453125
+      ],
+      "confidence": 0.7815524339675903
+    }
+  ],
+  "vertical_second_difference_px": -30.92327880859375,
+  "vertical_second_difference_world_lower_bound": 0.09784310069453062,
+  "weight_sweep": [
+    {
+      "velocity_weight": 300.0,
+      "acceleration_weight": 3000.0,
+      "max_joint_acceleration": 0.08825150670562236,
+      "weighted_rms_px": 0.09352322730677122,
+      "p90_px": 0.12553256871958812,
+      "p99_error_px": 0.3571951889132432,
+      "max_error_px": 1.5917312231373482
+    },
+    {
+      "velocity_weight": 3000.0,
+      "acceleration_weight": 30000.0,
+      "max_joint_acceleration": 0.06487062887458961,
+      "weighted_rms_px": 0.34131500073986276,
+      "p90_px": 0.44848679111422596,
+      "p99_error_px": 1.3378251462996267,
+      "max_error_px": 5.5336939716861835
+    },
+    {
+      "velocity_weight": 10000.0,
+      "acceleration_weight": 100000.0,
+      "max_joint_acceleration": 0.05416485465267032,
+      "weighted_rms_px": 0.6641036979680195,
+      "p90_px": 0.8915569134916674,
+      "p99_error_px": 2.6273165293962237,
+      "max_error_px": 10.298770408120218
+    },
+    {
+      "velocity_weight": 30000.0,
+      "acceleration_weight": 300000.0,
+      "max_joint_acceleration": 0.04459529250751441,
+      "weighted_rms_px": 1.3606978975918933,
+      "p90_px": 1.8030853305650205,
+      "p99_error_px": 5.447585717713825,
+      "max_error_px": 18.85851018883073
+    }
+  ],
+  "interpretation": "ピーク主成分は深度ではなくカメラ画像平面の垂直成分。元映像ではRFootが接地付近で下降を止めて離地へ反転しており、2D垂直二次差分だけでも世界換算約0.098 m/frame²の変化を含む。選択重みはピークを0.088から0.065へ抑えつつ、投影誤差をweighted RMS 0.34 pxに留める折衷点である。"
+}

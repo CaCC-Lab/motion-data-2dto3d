@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
 import numpy as np
-from scipy.optimize import minimize
+from scipy.optimize import least_squares, minimize
+from scipy.spatial.transform import Rotation
 
 from video_motion_extraction.joint_mapping import coco_to_h36m_keypoints
 
@@ -37,12 +38,13 @@ class ReprojectionRefinementConfig:
     depth_deviation_weight: float = 30.0
     absolute_depth_weight: float = 20.0
     bone_length_weight: float = 300.0
-    velocity_weight: float = 300.0
-    acceleration_weight: float = 3000.0
+    velocity_weight: float = 3000.0
+    acceleration_weight: float = 30000.0
     ground_weight: float = 20.0
     length_margin: float = 1.08
     length_floor_ratio: float = 0.65
     max_iterations: int = 700
+    camera_model: str = "physical_weak_perspective"
 
 
 @dataclass
@@ -115,6 +117,62 @@ def fit_weak_perspective_camera(
     return np.asarray(rows, dtype=np.float64)
 
 
+def fit_physical_weak_perspective_camera(
+    positions_3d: np.ndarray,
+    keypoints_2d: np.ndarray,
+    confidence: np.ndarray,
+) -> np.ndarray:
+    """等方スケールと直交性を持つ弱透視カメラを非線形最小二乗で推定する.
+
+    自由アフィン行列は行ベクトルの尺度差とせん断を許すため、画像への適合を
+    稼ぐ代わりに物理的にありえない描画視点を作りうる。ここでは回転行列の
+    最初の2行と共通スケールに制限し、カメラ幾何として再現可能な投影だけを
+    許す。
+    """
+    affine_camera = fit_weak_perspective_camera(positions_3d, keypoints_2d, confidence)
+    rows = affine_camera[:, :3]
+    row_directions = np.vstack([
+        rows[0] / (np.linalg.norm(rows[0]) + 1e-12),
+        rows[1] / (np.linalg.norm(rows[1]) + 1e-12),
+    ])
+    third = np.cross(row_directions[0], row_directions[1])
+    basis = np.vstack([row_directions, third])
+    u_matrix, _, vt_matrix = np.linalg.svd(basis)
+    initial_rotation = u_matrix @ vt_matrix
+    if np.linalg.det(initial_rotation) < 0.0:
+        u_matrix[:, -1] *= -1.0
+        initial_rotation = u_matrix @ vt_matrix
+    initial_scale = (np.linalg.norm(rows[0]) + np.linalg.norm(rows[1])) / 2.0
+
+    pos = np.asarray(positions_3d, dtype=np.float64).reshape(-1, 3)
+    target = np.asarray(keypoints_2d, dtype=np.float64).reshape(-1, 2)
+    weights = np.asarray(confidence, dtype=np.float64).reshape(-1)
+    sqrt_weights = np.sqrt(np.maximum(weights, 1e-3))
+
+    def unpack(parameters: np.ndarray) -> Tuple[np.ndarray, float, np.ndarray]:
+        rotation = Rotation.from_rotvec(parameters[:3]).as_matrix()
+        translation = parameters[3:5]
+        scale = float(np.exp(parameters[5]))
+        return rotation, scale, translation
+
+    def residuals(parameters: np.ndarray) -> np.ndarray:
+        rotation, scale, translation = unpack(parameters)
+        projected = (pos @ rotation[:2].T) * scale + translation
+        return ((projected - target) * sqrt_weights[:, None]).ravel()
+
+    initial = np.concatenate([
+        Rotation.from_matrix(initial_rotation).as_rotvec(),
+        affine_camera[:, 3],
+        [np.log(max(initial_scale, 1e-9))],
+    ])
+    result = least_squares(residuals, initial, method="lm", max_nfev=1000)
+    rotation, scale, translation = unpack(result.x)
+    camera = np.zeros((2, 4), dtype=np.float64)
+    camera[:, :3] = scale * rotation[:2]
+    camera[:, 3] = translation
+    return camera
+
+
 def estimate_adaptive_bone_lengths(
     positions_3d: np.ndarray,
     keypoints_2d: np.ndarray,
@@ -184,7 +242,12 @@ def refine_positions_reprojection(
     initial = np.asarray(positions_3d, dtype=np.float64).copy()
     keypoints_2d = normalize_h36m_keypoints(keypoints_coco, image_width, image_height)
     confidence = coco_to_h36m_confidence(confidence_coco).astype(np.float64)
-    camera = fit_weak_perspective_camera(initial, keypoints_2d, confidence)
+    if cfg.camera_model == "affine":
+        camera = fit_weak_perspective_camera(initial, keypoints_2d, confidence)
+    elif cfg.camera_model == "physical_weak_perspective":
+        camera = fit_physical_weak_perspective_camera(initial, keypoints_2d, confidence)
+    else:
+        raise ValueError(f"Unsupported camera_model: {cfg.camera_model}")
     rotation_rows = camera[:, :3]
     translation = camera[:, 3]
     image_scale = max(float(image_width), float(image_height))

@@ -19,11 +19,13 @@ from video_motion_extraction.pose_refinement import (  # noqa: E402
     H36M_BONES,
     coco_to_h36m_confidence,
     evaluate_reprojection,
-    fit_weak_perspective_camera,
+    fit_physical_weak_perspective_camera,
     normalize_h36m_keypoints,
     refine_positions_reprojection,
 )
 from video_motion_extraction.quaternion_utils import positions_to_quaternions  # noqa: E402
+
+REPRESENTATIVE_FRAME_INDICES = {"f100": 99, "f150": 149, "f210": 209}
 
 
 def sha256(path: Path) -> str:
@@ -48,14 +50,16 @@ def pose_metrics(positions: np.ndarray) -> Dict[str, Dict[str, float]]:
     forward = np.array([head_forward[:, 0].mean(), 0.0, head_forward[:, 2].mean()])
     forward /= np.linalg.norm(forward) + 1e-12
     result: Dict[str, Dict[str, float]] = {}
-    for frame in (100, 150, 210):
+    for label, frame in REPRESENTATIVE_FRAME_INDICES.items():
         lateral = positions[frame, lhip] - positions[frame, rhip]
         lateral /= np.linalg.norm(lateral) + 1e-12
         spine = positions[frame, thorax] - positions[frame, hip]
         spine = spine - lateral * float(np.dot(spine, lateral))
         spine /= np.linalg.norm(spine) + 1e-12
         forward_component = float(spine[0] * forward[0] + spine[2] * forward[2])
-        result[f"f{frame}"] = {
+        result[label] = {
+            "array_index": frame,
+            "time_sec": frame / 25.0,
             "legacy_spine_forward_pitch_deg": math.degrees(math.atan2(forward_component, float(spine[1]))),
             "right_knee_deg": joint_angle(positions[frame, rhip], positions[frame, rknee], positions[frame, rfoot]),
             "left_knee_deg": joint_angle(positions[frame, lhip], positions[frame, lknee], positions[frame, lfoot]),
@@ -71,10 +75,12 @@ def projected_pose_metrics(
     rotation_rows = camera_matrix[:, :3]
     translation = camera_matrix[:, 3]
     result: Dict[str, Dict[str, float]] = {}
-    for frame in (100, 150, 210):
+    for label, frame in REPRESENTATIVE_FRAME_INDICES.items():
         projected = positions[frame] @ rotation_rows.T + translation
         spine = projected[8] - projected[0]
-        result[f"f{frame}"] = {
+        result[label] = {
+            "array_index": frame,
+            "time_sec": frame / 25.0,
             "projected_spine_screen_pitch_deg": math.degrees(math.atan2(float(spine[0]), float(-spine[1]))),
             "projected_right_knee_deg": joint_angle(projected[1], projected[2], projected[3]),
             "projected_left_knee_deg": joint_angle(projected[4], projected[5], projected[6]),
@@ -96,11 +102,17 @@ def bone_consistency(positions: np.ndarray) -> Dict[str, float]:
 def temporal_metrics(positions: np.ndarray) -> Dict[str, float]:
     steps = np.linalg.norm(np.diff(positions, axis=0), axis=2)
     accelerations = np.linalg.norm(positions[2:] - 2.0 * positions[1:-1] + positions[:-2], axis=2)
+    acceleration_index = np.unravel_index(np.argmax(accelerations), accelerations.shape)
+    step_index = np.unravel_index(np.argmax(steps), steps.shape)
     return {
         "mean_joint_step": float(steps.mean()),
         "max_joint_step": float(steps.max()),
+        "max_step_frame_1based": int(step_index[0] + 2),
+        "max_step_joint_index": int(step_index[1]),
         "mean_joint_acceleration": float(accelerations.mean()),
         "max_joint_acceleration": float(accelerations.max()),
+        "max_acceleration_center_frame_1based": int(acceleration_index[0] + 2),
+        "max_acceleration_joint_index": int(acceleration_index[1]),
     }
 
 
@@ -139,7 +151,7 @@ def main() -> int:
 
     keypoints_h36m = normalize_h36m_keypoints(keypoints, args.image_width, args.image_height)
     confidence = coco_to_h36m_confidence(confidence_coco)
-    camera = fit_weak_perspective_camera(before, keypoints_h36m, confidence)
+    camera = fit_physical_weak_perspective_camera(before, keypoints_h36m, confidence)
     image_scale = max(args.image_width, args.image_height)
     before_metrics = metrics_bundle(before, keypoints_h36m, confidence, camera, image_scale)
 

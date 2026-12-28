@@ -1,0 +1,190 @@
+{
+  "annotation_policy": "元映像の1始まり代表フレームで解剖学的関節中心を目視読取した評価専用データ。座標は2D検出値の転記ではなく補正・最適化には使用しないが、厳密な盲検手続きではない。",
+  "image_width": 1920,
+  "image_height": 1080,
+  "frames": {
+    "f100": {
+      "array_index": 99,
+      "time_sec": 3.96,
+      "joints": {
+        "12": {
+          "name": "LElbow",
+          "xy": [
+            923.0,
+            612.0
+          ],
+          "uncertainty_px": 8.0
+        },
+        "13": {
+          "name": "LWrist",
+          "xy": [
+            902.0,
+            532.0
+          ],
+          "uncertainty_px": 10.0
+        },
+        "15": {
+          "name": "RElbow",
+          "xy": [
+            846.0,
+            585.0
+          ],
+          "uncertainty_px": 8.0
+        },
+        "16": {
+          "name": "RWrist",
+          "xy": [
+            886.0,
+            525.0
+          ],
+          "uncertainty_px": 10.0
+        },
+        "2": {
+          "name": "RKnee",
+          "xy": [
+            930.0,
+            795.0
+          ],
+          "uncertainty_px": 8.0
+        },
+        "5": {
+          "name": "LKnee",
+          "xy": [
+            1025.0,
+            795.0
+          ],
+          "uncertainty_px": 8.0
+        }
+      }
+    },
+    "f150": {
+      "array_index": 149,
+      "time_sec": 5.96,
+      "joints": {
+        "12": {
+          "name": "LElbow",
+          "xy": [
+            981.0,
+            468.0
+          ],
+          "uncertainty_px": 8.0
+        },
+        "13": {
+          "name": "LWrist",
+          "xy": [
+            966.0,
+            391.0
+          ],
+          "uncertainty_px": 10.0
+        },
+        "15": {
+          "name": "RElbow",
+          "xy": [
+            918.0,
+            438.0
+          ],
+          "uncertainty_px": 8.0
+        },
+        "16": {
+          "name": "RWrist",
+          "xy": [
+            952.0,
+            397.0
+          ],
+          "uncertainty_px": 10.0
+        },
+        "2": {
+          "name": "RKnee",
+          "xy": [
+            940.0,
+            737.0
+          ],
+          "uncertainty_px": 8.0
+        },
+        "5": {
+          "name": "LKnee",
+          "xy": [
+            1062.0,
+            733.0
+          ],
+          "uncertainty_px": 8.0
+        },
+        "3": {
+          "name": "RFoot",
+          "xy": [
+            973.0,
+            854.0
+          ],
+          "uncertainty_px": 8.0
+        },
+        "6": {
+          "name": "LFoot",
+          "xy": [
+            1094.0,
+            868.0
+          ],
+          "uncertainty_px": 8.0
+        }
+      }
+    },
+    "f210": {
+      "array_index": 209,
+      "time_sec": 8.36,
+      "joints": {
+        "13": {
+          "name": "LWrist",
+          "xy": [
+            1047.0,
+            477.0
+          ],
+          "uncertainty_px": 14.0,
+          "note": "交叉した腕の手首部で部分的に遮蔽"
+        },
+        "16": {
+          "name": "RWrist",
+          "xy": [
+            958.0,
+            543.0
+          ],
+          "uncertainty_px": 14.0,
+          "note": "白いリストバンド中心を目視"
+        },
+        "2": {
+          "name": "RKnee",
+          "xy": [
+            1102.0,
+            535.0
+          ],
+          "uncertainty_px": 8.0
+        },
+        "5": {
+          "name": "LKnee",
+          "xy": [
+            1115.0,
+            710.0
+          ],
+          "uncertainty_px": 10.0,
+          "note": "支持脚膝は挙上脚の陰で一部遮蔽"
+        },
+        "3": {
+          "name": "RFoot",
+          "xy": [
+            1205.0,
+            592.0
+          ],
+          "uncertainty_px": 10.0,
+          "note": "挙上脚の足首・靴上端を目視"
+        },
+        "6": {
+          "name": "LFoot",
+          "xy": [
+            1092.0,
+            849.0
+          ],
+          "uncertainty_px": 10.0,
+          "note": "支持脚足首は土煙で一部遮蔽"
+        }
+      }
+    }
+  }
+}

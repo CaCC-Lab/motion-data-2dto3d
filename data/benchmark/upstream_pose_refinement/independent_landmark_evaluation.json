@@ -1,0 +1,1044 @@
+{
+  "evaluation_scope": "元映像から手動読取した腕・膝ランドマークへの投影距離。最適化には使わない独立確認用の読取で、読取誤差をuncertainty_pxとして併記。",
+  "annotation_policy": "元映像の1始まり代表フレームで解剖学的関節中心を目視読取した評価専用データ。座標は2D検出値の転記ではなく補正・最適化には使用しないが、厳密な盲検手続きではない。",
+  "before": {
+    "frames": {
+      "f100": {
+        "array_index": 99,
+        "time_sec": 3.96,
+        "joints": [
+          {
+            "joint_index": 12,
+            "joint_name": "LElbow",
+            "expected_xy": [
+              923.0,
+              612.0
+            ],
+            "projected_xy": [
+              1000.7140782846919,
+              559.2758375593277
+            ],
+            "error_xy": [
+              77.71407828469194,
+              -52.72416244067233
+            ],
+            "error_px": 93.9112094944455,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 13,
+            "joint_name": "LWrist",
+            "expected_xy": [
+              902.0,
+              532.0
+            ],
+            "projected_xy": [
+              956.1395773320949,
+              530.3115848134736
+            ],
+            "error_xy": [
+              54.13957733209486,
+              -1.688415186526413
+            ],
+            "error_px": 54.165898677488705,
+            "uncertainty_px": 10.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 15,
+            "joint_name": "RElbow",
+            "expected_xy": [
+              846.0,
+              585.0
+            ],
+            "projected_xy": [
+              840.4928139731924,
+              523.3419523491077
+            ],
+            "error_xy": [
+              -5.507186026807631,
+              -61.658047650892286
+            ],
+            "error_px": 61.90350505467012,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 16,
+            "joint_name": "RWrist",
+            "expected_xy": [
+              886.0,
+              525.0
+            ],
+            "projected_xy": [
+              899.8357913282732,
+              499.4340392473112
+            ],
+            "error_xy": [
+              13.835791328273217,
+              -25.565960752688795
+            ],
+            "error_px": 29.069700220118268,
+            "uncertainty_px": 10.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 2,
+            "joint_name": "RKnee",
+            "expected_xy": [
+              930.0,
+              795.0
+            ],
+            "projected_xy": [
+              916.6237374528298,
+              725.5757876327776
+            ],
+            "error_xy": [
+              -13.3762625471702,
+              -69.42421236722237
+            ],
+            "error_px": 70.70110085804902,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 5,
+            "joint_name": "LKnee",
+            "expected_xy": [
+              1025.0,
+              795.0
+            ],
+            "projected_xy": [
+              1064.1839653516931,
+              756.2733640912335
+            ],
+            "error_xy": [
+              39.18396535169313,
+              -38.726635908766525
+            ],
+            "error_px": 55.09206357991006,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": false
+          }
+        ],
+        "derived_geometry": {
+          "left_forearm_screen": {
+            "manual_angle_deg": 104.70830389968275,
+            "projected_angle_deg": 146.98442197789663,
+            "angle_error_deg": 42.276118078213884,
+            "manual_length_px": 82.71033792700887,
+            "projected_length_px": 53.15838666004447,
+            "length_error_px": -29.551951266964394
+          },
+          "right_forearm_screen": {
+            "manual_angle_deg": 56.309932474020215,
+            "projected_angle_deg": 21.94336546938102,
+            "angle_error_deg": -34.366567004639194,
+            "manual_length_px": 72.11102550927978,
+            "projected_length_px": 63.97794362316353,
+            "length_error_px": -8.133081886116251
+          }
+        },
+        "mean_error_px": 60.80724631411362,
+        "max_error_px": 93.9112094944455
+      },
+      "f150": {
+        "array_index": 149,
+        "time_sec": 5.96,
+        "joints": [
+          {
+            "joint_index": 12,
+            "joint_name": "LElbow",
+            "expected_xy": [
+              981.0,
+              468.0
+            ],
+            "projected_xy": [
+              1027.794783938626,
+              476.9327839637464
+            ],
+            "error_xy": [
+              46.7947839386261,
+              8.932783963746374
+            ],
+            "error_px": 47.639756855022505,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 13,
+            "joint_name": "LWrist",
+            "expected_xy": [
+              966.0,
+              391.0
+            ],
+            "projected_xy": [
+              986.1793395082902,
+              428.3340944098228
+            ],
+            "error_xy": [
+              20.17933950829024,
+              37.3340944098228
+            ],
+            "error_px": 42.43866572351686,
+            "uncertainty_px": 10.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 15,
+            "joint_name": "RElbow",
+            "expected_xy": [
+              918.0,
+              438.0
+            ],
+            "projected_xy": [
+              873.5131276479688,
+              444.66638157779954
+            ],
+            "error_xy": [
+              -44.48687235203124,
+              6.666381577799541
+            ],
+            "error_px": 44.983579837611266,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 16,
+            "joint_name": "RWrist",
+            "expected_xy": [
+              952.0,
+              397.0
+            ],
+            "projected_xy": [
+              938.6661319973828,
+              415.6058019090385
+            ],
+            "error_xy": [
+              -13.333868002617237,
+              18.60580190903852
+            ],
+            "error_px": 22.89034513915422,
+            "uncertainty_px": 10.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 2,
+            "joint_name": "RKnee",
+            "expected_xy": [
+              940.0,
+              737.0
+            ],
+            "projected_xy": [
+              915.3304470707465,
+              703.3156470551686
+            ],
+            "error_xy": [
+              -24.66955292925354,
+              -33.6843529448314
+            ],
+            "error_px": 41.75191582480035,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 5,
+            "joint_name": "LKnee",
+            "expected_xy": [
+              1062.0,
+              733.0
+            ],
+            "projected_xy": [
+              1074.3946200111586,
+              723.7582449093479
+            ],
+            "error_xy": [
+              12.394620011158622,
+              -9.241755090652077
+            ],
+            "error_px": 15.460809887473792,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 3,
+            "joint_name": "RFoot",
+            "expected_xy": [
+              973.0,
+              854.0
+            ],
+            "projected_xy": [
+              946.0988071027699,
+              847.7040772264439
+            ],
+            "error_xy": [
+              -26.90119289723009,
+              -6.295922773556072
+            ],
+            "error_px": 27.628116527634752,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 6,
+            "joint_name": "LFoot",
+            "expected_xy": [
+              1094.0,
+              868.0
+            ],
+            "projected_xy": [
+              1067.3902976695426,
+              884.1377854925598
+            ],
+            "error_xy": [
+              -26.609702330457367,
+              16.13778549255983
+            ],
+            "error_px": 31.12080298963095,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": false
+          }
+        ],
+        "derived_geometry": {
+          "foot_width": {
+            "manual_width_px": 121.80722474467596,
+            "projected_width_px": 126.64533462362503,
+            "width_error_px": 4.838109878949069,
+            "manual_delta_xy": [
+              121.0,
+              14.0
+            ],
+            "projected_delta_xy": [
+              121.29149056677272,
+              36.4337082661159
+            ]
+          },
+          "right_lower_leg_screen": {
+            "manual_angle_deg": -74.24882633654697,
+            "projected_angle_deg": -77.97052167180965,
+            "angle_error_deg": -3.7216953352626803,
+            "manual_length_px": 121.56479753612885,
+            "projected_length_px": 147.63031784286542,
+            "length_error_px": 26.065520306736573
+          },
+          "left_lower_leg_screen": {
+            "manual_angle_deg": -76.6648936589541,
+            "projected_angle_deg": -92.50071327677203,
+            "angle_error_deg": -15.835819617817933,
+            "manual_length_px": 138.74076545846214,
+            "projected_length_px": 160.53241905966337,
+            "length_error_px": 21.791653601201233
+          },
+          "left_forearm_screen": {
+            "manual_angle_deg": 101.02345596374315,
+            "projected_angle_deg": 130.57370698095772,
+            "angle_error_deg": 29.550251017214578,
+            "manual_length_px": 78.44743462982075,
+            "projected_length_px": 63.98185556462873,
+            "length_error_px": -14.465579065192017
+          },
+          "right_forearm_screen": {
+            "manual_angle_deg": 50.33215888165956,
+            "projected_angle_deg": 24.03858760138425,
+            "angle_error_deg": -26.29357128027531,
+            "manual_length_px": 53.2634959423431,
+            "projected_length_px": 71.34024997460527,
+            "length_error_px": 18.076754032262173
+          }
+        },
+        "mean_error_px": 34.23924909810559,
+        "max_error_px": 47.639756855022505
+      },
+      "f210": {
+        "array_index": 209,
+        "time_sec": 8.36,
+        "joints": [
+          {
+            "joint_index": 13,
+            "joint_name": "LWrist",
+            "expected_xy": [
+              1047.0,
+              477.0
+            ],
+            "projected_xy": [
+              1062.6779360293924,
+              520.6400232841673
+            ],
+            "error_xy": [
+              15.677936029392413,
+              43.64002328416734
+            ],
+            "error_px": 46.370780782561646,
+            "uncertainty_px": 14.0,
+            "within_uncertainty": false,
+            "note": "交叉した腕の手首部で部分的に遮蔽"
+          },
+          {
+            "joint_index": 16,
+            "joint_name": "RWrist",
+            "expected_xy": [
+              958.0,
+              543.0
+            ],
+            "projected_xy": [
+              892.3004090241526,
+              572.7940620827204
+            ],
+            "error_xy": [
+              -65.6995909758474,
+              29.794062082720416
+            ],
+            "error_px": 72.1396034767495,
+            "uncertainty_px": 14.0,
+            "within_uncertainty": false,
+            "note": "白いリストバンド中心を目視"
+          },
+          {
+            "joint_index": 2,
+            "joint_name": "RKnee",
+            "expected_xy": [
+              1102.0,
+              535.0
+            ],
+            "projected_xy": [
+              1012.0465409430223,
+              620.0690565122218
+            ],
+            "error_xy": [
+              -89.95345905697775,
+              85.06905651222178
+            ],
+            "error_px": 123.80779124188814,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 5,
+            "joint_name": "LKnee",
+            "expected_xy": [
+              1115.0,
+              710.0
+            ],
+            "projected_xy": [
+              1071.9208620292902,
+              730.162522209283
+            ],
+            "error_xy": [
+              -43.07913797070978,
+              20.162522209282997
+            ],
+            "error_px": 47.56405607325009,
+            "uncertainty_px": 10.0,
+            "within_uncertainty": false,
+            "note": "支持脚膝は挙上脚の陰で一部遮蔽"
+          },
+          {
+            "joint_index": 3,
+            "joint_name": "RFoot",
+            "expected_xy": [
+              1205.0,
+              592.0
+            ],
+            "projected_xy": [
+              1115.2345501626128,
+              723.7462478540599
+            ],
+            "error_xy": [
+              -89.76544983738722,
+              131.7462478540599
+            ],
+            "error_px": 159.42054387102016,
+            "uncertainty_px": 10.0,
+            "within_uncertainty": false,
+            "note": "挙上脚の足首・靴上端を目視"
+          },
+          {
+            "joint_index": 6,
+            "joint_name": "LFoot",
+            "expected_xy": [
+              1092.0,
+              849.0
+            ],
+            "projected_xy": [
+              1050.5315084083609,
+              894.1826670053857
+            ],
+            "error_xy": [
+              -41.46849159163912,
+              45.182667005385724
+            ],
+            "error_px": 61.32788266853353,
+            "uncertainty_px": 10.0,
+            "within_uncertainty": false,
+            "note": "支持脚足首は土煙で一部遮蔽"
+          }
+        ],
+        "derived_geometry": {
+          "foot_width": {
+            "manual_width_px": 280.74543629416314,
+            "projected_width_px": 182.30484520543848,
+            "width_error_px": -98.44059108872466,
+            "manual_delta_xy": [
+              -113.0,
+              257.0
+            ],
+            "projected_delta_xy": [
+              -64.7030417542519,
+              170.43641915132582
+            ]
+          },
+          "right_lower_leg_screen": {
+            "manual_angle_deg": -28.96005669395034,
+            "projected_angle_deg": -45.135489288183464,
+            "angle_error_deg": -16.175432594233126,
+            "manual_length_px": 117.72000679578642,
+            "projected_length_px": 146.276195094193,
+            "length_error_px": 28.556188298406596
+          },
+          "left_lower_leg_screen": {
+            "manual_angle_deg": -99.3954660195669,
+            "projected_angle_deg": -97.42983541744277,
+            "angle_error_deg": 1.965630602124122,
+            "manual_length_px": 140.8900280360537,
+            "projected_length_px": 165.40892463000802,
+            "length_error_px": 24.51889659395431
+          }
+        },
+        "mean_error_px": 85.10510968566717,
+        "max_error_px": 159.42054387102016
+      }
+    },
+    "summary": {
+      "landmark_count": 20,
+      "mean_error_px": 57.46940643917647,
+      "median_error_px": 47.6019064641363,
+      "max_error_px": 159.42054387102016,
+      "within_uncertainty_ratio": 0.0,
+      "arm_mean_error_px": 51.55130452613387,
+      "arm_max_error_px": 93.9112094944455,
+      "knee_mean_error_px": 59.062956244228566,
+      "knee_max_error_px": 123.80779124188814
+    }
+  },
+  "after": {
+    "frames": {
+      "f100": {
+        "array_index": 99,
+        "time_sec": 3.96,
+        "joints": [
+          {
+            "joint_index": 12,
+            "joint_name": "LElbow",
+            "expected_xy": [
+              923.0,
+              612.0
+            ],
+            "projected_xy": [
+              927.077280159201,
+              613.3995216150572
+            ],
+            "error_xy": [
+              4.0772801592009955,
+              1.3995216150572105
+            ],
+            "error_px": 4.310785803960392,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": true
+          },
+          {
+            "joint_index": 13,
+            "joint_name": "LWrist",
+            "expected_xy": [
+              902.0,
+              532.0
+            ],
+            "projected_xy": [
+              899.0219842178064,
+              544.7010691623269
+            ],
+            "error_xy": [
+              -2.978015782193552,
+              12.701069162326917
+            ],
+            "error_px": 13.045525511270355,
+            "uncertainty_px": 10.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 15,
+            "joint_name": "RElbow",
+            "expected_xy": [
+              846.0,
+              585.0
+            ],
+            "projected_xy": [
+              852.5024490988586,
+              584.3580747247556
+            ],
+            "error_xy": [
+              6.502449098858619,
+              -0.6419252752443754
+            ],
+            "error_px": 6.534057877172871,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": true
+          },
+          {
+            "joint_index": 16,
+            "joint_name": "RWrist",
+            "expected_xy": [
+              886.0,
+              525.0
+            ],
+            "projected_xy": [
+              882.4803355564089,
+              536.3073700158943
+            ],
+            "error_xy": [
+              -3.5196644435910684,
+              11.307370015894321
+            ],
+            "error_px": 11.842493591800046,
+            "uncertainty_px": 10.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 2,
+            "joint_name": "RKnee",
+            "expected_xy": [
+              930.0,
+              795.0
+            ],
+            "projected_xy": [
+              924.1281610454706,
+              801.4275349964026
+            ],
+            "error_xy": [
+              -5.87183895452938,
+              6.427534996402642
+            ],
+            "error_px": 8.705842798828233,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 5,
+            "joint_name": "LKnee",
+            "expected_xy": [
+              1025.0,
+              795.0
+            ],
+            "projected_xy": [
+              1031.9241840230172,
+              799.4910633947901
+            ],
+            "error_xy": [
+              6.924184023017233,
+              4.491063394790103
+            ],
+            "error_px": 8.253119095265179,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": false
+          }
+        ],
+        "derived_geometry": {
+          "left_forearm_screen": {
+            "manual_angle_deg": 104.70830389968275,
+            "projected_angle_deg": 112.21428097985068,
+            "angle_error_deg": 7.505977080167938,
+            "manual_length_px": 82.71033792700887,
+            "projected_length_px": 74.20631374592915,
+            "length_error_px": -8.504024181079714
+          },
+          "right_forearm_screen": {
+            "manual_angle_deg": 56.309932474020215,
+            "projected_angle_deg": 58.0407746667819,
+            "angle_error_deg": 1.7308421927616848,
+            "manual_length_px": 72.11102550927978,
+            "projected_length_px": 56.63518252358656,
+            "length_error_px": -15.475842985693227
+          }
+        },
+        "mean_error_px": 8.781970779716177,
+        "max_error_px": 13.045525511270355
+      },
+      "f150": {
+        "array_index": 149,
+        "time_sec": 5.96,
+        "joints": [
+          {
+            "joint_index": 12,
+            "joint_name": "LElbow",
+            "expected_xy": [
+              981.0,
+              468.0
+            ],
+            "projected_xy": [
+              981.5881554876897,
+              467.47983691002327
+            ],
+            "error_xy": [
+              0.5881554876897326,
+              -0.5201630899767338
+            ],
+            "error_px": 0.7851729222748902,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": true
+          },
+          {
+            "joint_index": 13,
+            "joint_name": "LWrist",
+            "expected_xy": [
+              966.0,
+              391.0
+            ],
+            "projected_xy": [
+              960.911711834616,
+              401.14477353637983
+            ],
+            "error_xy": [
+              -5.088288165384029,
+              10.14477353637983
+            ],
+            "error_px": 11.349321854561165,
+            "uncertainty_px": 10.0,
+            "within_uncertainty": false
+          },
+          {
+            "joint_index": 15,
+            "joint_name": "RElbow",
+            "expected_xy": [
+              918.0,
+              438.0
+            ],
+            "projected_xy": [
+              919.3244175315832,
+              438.3112766505674
+            ],
+            "error_xy": [
+              1.324417531583208,
+              0.31127665056737897
+            ],
+            "error_px": 1.3605054028387407,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": true
+          },
+          {
+            "joint_index": 16,
+            "joint_name": "RWrist",
+            "expected_xy": [
+              952.0,
+              397.0
+            ],
+            "projected_xy": [
+              949.4832200931138,
+              394.0939087476876
+            ],
+            "error_xy": [
+              -2.5167799068861996,
+              -2.9060912523124216
+            ],
+            "error_px": 3.8444177018727927,
+            "uncertainty_px": 10.0,
+            "within_uncertainty": true
+          },
+          {
+            "joint_index": 2,
+            "joint_name": "RKnee",
+            "expected_xy": [
+              940.0,
+              737.0
+            ],
+            "projected_xy": [
+              939.7146694918301,
+              736.3376109091006
+            ],
+            "error_xy": [
+              -0.2853305081698636,
+              -0.6623890908994099
+            ],
+            "error_px": 0.7212300649827483,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": true
+          },
+          {
+            "joint_index": 5,
+            "joint_name": "LKnee",
+            "expected_xy": [
+              1062.0,
+              733.0
+            ],
+            "projected_xy": [
+              1060.2126294740349,
+              732.5318673400603
+            ],
+            "error_xy": [
+              -1.787370525965116,
+              -0.4681326599396698
+            ],
+            "error_px": 1.8476584057641732,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": true
+          },
+          {
+            "joint_index": 3,
+            "joint_name": "RFoot",
+            "expected_xy": [
+              973.0,
+              854.0
+            ],
+            "projected_xy": [
+              973.9876149225827,
+              853.5146733548636
+            ],
+            "error_xy": [
+              0.9876149225826794,
+              -0.48532664513641066
+            ],
+            "error_px": 1.1004204595459661,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": true
+          },
+          {
+            "joint_index": 6,
+            "joint_name": "LFoot",
+            "expected_xy": [
+              1094.0,
+              868.0
+            ],
+            "projected_xy": [
+              1094.2497726138995,
+              867.9059887451689
+            ],
+            "error_xy": [
+              0.2497726138994949,
+              -0.09401125483111628
+            ],
+            "error_px": 0.2668791387297015,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": true
+          }
+        ],
+        "derived_geometry": {
+          "foot_width": {
+            "manual_width_px": 121.80722474467596,
+            "projected_width_px": 121.12017392339885,
+            "width_error_px": -0.6870508212771114,
+            "manual_delta_xy": [
+              121.0,
+              14.0
+            ],
+            "projected_delta_xy": [
+              120.26215769131682,
+              14.391315390305294
+            ]
+          },
+          "right_lower_leg_screen": {
+            "manual_angle_deg": -74.24882633654697,
+            "projected_angle_deg": -73.6964079776595,
+            "angle_error_deg": 0.5524183588874649,
+            "manual_length_px": 121.56479753612885,
+            "projected_length_px": 122.08643967254342,
+            "length_error_px": 0.5216421364145702
+          },
+          "left_lower_leg_screen": {
+            "manual_angle_deg": -76.6648936589541,
+            "projected_angle_deg": -75.88665807321031,
+            "angle_error_deg": 0.7782355857437864,
+            "manual_length_px": 138.74076545846214,
+            "projected_length_px": 139.58753475625502,
+            "length_error_px": 0.8467692977928891
+          },
+          "left_forearm_screen": {
+            "manual_angle_deg": 101.02345596374315,
+            "projected_angle_deg": 107.31210251251002,
+            "angle_error_deg": 6.288646548766877,
+            "manual_length_px": 78.44743462982075,
+            "projected_length_px": 69.48277451947371,
+            "length_error_px": -8.96466011034704
+          },
+          "right_forearm_screen": {
+            "manual_angle_deg": 50.33215888165956,
+            "projected_angle_deg": 55.703750198873124,
+            "angle_error_deg": 5.371591317213564,
+            "manual_length_px": 53.2634959423431,
+            "projected_length_px": 53.523163174498656,
+            "length_error_px": 0.2596672321555573
+          }
+        },
+        "mean_error_px": 2.6594507438212722,
+        "max_error_px": 11.349321854561165
+      },
+      "f210": {
+        "array_index": 209,
+        "time_sec": 8.36,
+        "joints": [
+          {
+            "joint_index": 13,
+            "joint_name": "LWrist",
+            "expected_xy": [
+              1047.0,
+              477.0
+            ],
+            "projected_xy": [
+              1048.3521744073896,
+              475.0944358887894
+            ],
+            "error_xy": [
+              1.3521744073896116,
+              -1.9055641112105945
+            ],
+            "error_px": 2.3365680409380913,
+            "uncertainty_px": 14.0,
+            "within_uncertainty": true,
+            "note": "交叉した腕の手首部で部分的に遮蔽"
+          },
+          {
+            "joint_index": 16,
+            "joint_name": "RWrist",
+            "expected_xy": [
+              958.0,
+              543.0
+            ],
+            "projected_xy": [
+              978.3749753473908,
+              531.655674267013
+            ],
+            "error_xy": [
+              20.374975347390773,
+              -11.344325732987045
+            ],
+            "error_px": 23.32023470599929,
+            "uncertainty_px": 14.0,
+            "within_uncertainty": false,
+            "note": "白いリストバンド中心を目視"
+          },
+          {
+            "joint_index": 2,
+            "joint_name": "RKnee",
+            "expected_xy": [
+              1102.0,
+              535.0
+            ],
+            "projected_xy": [
+              1102.785207048732,
+              530.9788744602585
+            ],
+            "error_xy": [
+              0.7852070487319907,
+              -4.021125539741547
+            ],
+            "error_px": 4.097072212658712,
+            "uncertainty_px": 8.0,
+            "within_uncertainty": true
+          },
+          {
+            "joint_index": 5,
+            "joint_name": "LKnee",
+            "expected_xy": [
+              1115.0,
+              710.0
+            ],
+            "projected_xy": [
+              1119.921025457091,
+              710.8114768367041
+            ],
+            "error_xy": [
+              4.921025457090991,
+              0.8114768367040597
+            ],
+            "error_px": 4.987482952937767,
+            "uncertainty_px": 10.0,
+            "within_uncertainty": true,
+            "note": "支持脚膝は挙上脚の陰で一部遮蔽"
+          },
+          {
+            "joint_index": 3,
+            "joint_name": "RFoot",
+            "expected_xy": [
+              1205.0,
+              592.0
+            ],
+            "projected_xy": [
+              1208.0784086000579,
+              596.4580015060429
+            ],
+            "error_xy": [
+              3.0784086000578554,
+              4.458001506042933
+            ],
+            "error_px": 5.4175988165229825,
+            "uncertainty_px": 10.0,
+            "within_uncertainty": true,
+            "note": "挙上脚の足首・靴上端を目視"
+          },
+          {
+            "joint_index": 6,
+            "joint_name": "LFoot",
+            "expected_xy": [
+              1092.0,
+              849.0
+            ],
+            "projected_xy": [
+              1092.0952424656318,
+              847.6414220144945
+            ],
+            "error_xy": [
+              0.09524246563182714,
+              -1.3585779855054625
+            ],
+            "error_px": 1.3619123576646592,
+            "uncertainty_px": 10.0,
+            "within_uncertainty": true,
+            "note": "支持脚足首は土煙で一部遮蔽"
+          }
+        ],
+        "derived_geometry": {
+          "foot_width": {
+            "manual_width_px": 280.74543629416314,
+            "projected_width_px": 276.6680421821275,
+            "width_error_px": -4.07739411203562,
+            "manual_delta_xy": [
+              -113.0,
+              257.0
+            ],
+            "projected_delta_xy": [
+              -115.98316613442603,
+              251.1834205084516
+            ]
+          },
+          "right_lower_leg_screen": {
+            "manual_angle_deg": -28.96005669395034,
+            "projected_angle_deg": -31.876415336185374,
+            "angle_error_deg": -2.9163586422350356,
+            "manual_length_px": 117.72000679578642,
+            "projected_length_px": 123.99263837666379,
+            "length_error_px": 6.272631580877373
+          },
+          "left_lower_leg_screen": {
+            "manual_angle_deg": -99.3954660195669,
+            "projected_angle_deg": -101.49493997239436,
+            "angle_error_deg": -2.0994739528274664,
+            "manual_length_px": 140.8900280360537,
+            "projected_length_px": 139.63061303469567,
+            "length_error_px": -1.259415001358036
+          }
+        },
+        "mean_error_px": 6.920144847786916,
+        "max_error_px": 23.32023470599929
+      }
+    },
+    "summary": {
+      "landmark_count": 20,
+      "mean_error_px": 5.774414985779439,
+      "median_error_px": 4.203929008309552,
+      "max_error_px": 23.32023470599929,
+      "within_uncertainty_ratio": 0.7,
+      "arm_mean_error_px": 7.872908341268863,
+      "arm_max_error_px": 23.32023470599929,
+      "knee_mean_error_px": 4.768734255072802,
+      "knee_max_error_px": 8.705842798828233
+    }
+  }
+}

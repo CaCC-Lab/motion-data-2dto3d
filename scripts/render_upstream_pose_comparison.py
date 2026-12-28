@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from video_motion_extraction.pose_refinement import (  # noqa: E402
     coco_to_h36m_confidence,
-    fit_weak_perspective_camera,
+    fit_physical_weak_perspective_camera,
     normalize_h36m_keypoints,
 )
 
@@ -76,7 +76,7 @@ def draw_skeleton(
     cv2.putText(panel, label, (10, 23), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (255, 255, 255), 2, cv2.LINE_AA)
     cv2.putText(
         panel,
-        f"f{frame_index:03d}  {frame_index / fps:.2f}s",
+        f"f{frame_index + 1:03d}  {frame_index / fps:.2f}s",
         (w - 150, 23),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.55,
@@ -106,7 +106,7 @@ def main() -> int:
     keypoints = keypoint_npz["keypoints"].astype(np.float64)
     confidence = keypoint_npz["confidence"].astype(np.float64)
     normalized = normalize_h36m_keypoints(keypoints, args.image_width, args.image_height)
-    camera = fit_weak_perspective_camera(
+    camera = fit_physical_weak_perspective_camera(
         before_positions,
         normalized,
         coco_to_h36m_confidence(confidence),
@@ -152,7 +152,7 @@ def main() -> int:
             cv2.putText(original, "Source video", (10, 23), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (255, 255, 255), 2, cv2.LINE_AA)
             cv2.putText(
                 original,
-                f"f{index:03d}  {index / fps:.2f}s",
+                f"f{index + 1:03d}  {index / fps:.2f}s",
                 (args.panel_width - 150, 23),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.55,
