@@ -280,7 +280,13 @@ def compute_limb_rotation(vrm_arm, bone_name, target_world_dir, plane_normal_wor
         delta = max(-max_rate, min(max_rate, twist - p))
         twist = p + delta
 
-    if "UpperArm" in bone_name or "LowerArm" in bone_name:
+    if "UpperArm" in bone_name:
+        # 上腕ツイストは位置データから観測不能で、平面法線推定は肩回り込み局面で
+        # ±130-170°の非解剖学的値を要求し肩口スキニングを崩壊させる。
+        # ツイストゼロとの視覚比較で肩口の裂けが明確に減ることを確認済みのため、
+        # 生理的な追随を残しつつ±25°に制限する（観測不能自由度の最小化解）。
+        lim = math.radians(25.0)
+    elif "LowerArm" in bone_name:
         lim = math.radians(85.0)
     elif "UpperLeg" in bone_name or "LowerLeg" in bone_name:
         lim = math.radians(60.0)
@@ -572,6 +578,64 @@ def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int, hip_scale: float
     set_bone_rot(vrm_arm, "J_Bip_R_Foot", Quaternion(), frame)
 
 
+
+def precise_sole_grounding(vrm_arm, frame_start, frame_end, foot_contact_state):
+    """靴底メッシュ最下端の実測で接地を精密化する後処理パス.
+
+    ボーン高さベースの補正ではプロポーション差や足の傾きで数cmの貫通/浮遊が
+    残るため、接地帯フレームではBodyメッシュの足底頂点minZが小さな正値
+    (0.005m)になるようHips垂直キーをフレームごとに再調整する。
+    貫通ゼロと浮遊最小化を両立させる直接的な実測補正。
+    """
+    if foot_contact_state is None:
+        return
+    import numpy as np
+    body = None
+    for obj in bpy.data.objects:
+        if obj.type == "MESH" and obj.name == "Body":
+            body = obj
+            break
+    if body is None:
+        # Body以外の最大メッシュを使う
+        meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+        if not meshes:
+            return
+        body = max(meshes, key=lambda o: len(o.data.vertices))
+    target = 0.005
+    fixed = 0
+    for frame in range(frame_start, frame_end + 1):
+        bpy.context.scene.frame_set(frame)
+        deps = bpy.context.evaluated_depsgraph_get()
+        deps.update()
+        me = body.evaluated_get(deps).to_mesh()
+        n = len(me.vertices)
+        if n == 0:
+            continue
+        co = np.empty(n * 3)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        mw = np.array(body.matrix_world)
+        pts = (co @ mw[:3, :3].T) + mw[:3, 3]
+        lf = vrm_arm.matrix_world @ vrm_arm.pose.bones["J_Bip_L_Foot"].head
+        rf = vrm_arm.matrix_world @ vrm_arm.pose.bones["J_Bip_R_Foot"].head
+        def sole_min(foot):
+            d = np.linalg.norm(pts[:, :2] - np.array([foot.x, foot.y]), axis=1)
+            sel = pts[d < 0.15]
+            return float(sel[:, 2].min()) if len(sel) else None
+        low = min((v for v in (sole_min(lf), sole_min(rf)) if v is not None), default=None)
+        body.evaluated_get(deps).to_mesh_clear()
+        if low is None:
+            continue
+        # 接地帯判定: 靴底が0.25m以下なら接地局面とみなす
+        if low > 0.25:
+            continue
+        err = low - target
+        if abs(err) > 0.002:
+            vrm_arm.location.z -= err
+            vrm_arm.keyframe_insert(data_path="location", frame=frame)
+            fixed += 1
+    print(f"  Sole grounding: adjusted {fixed} frames")
+
 def fix_quaternion_continuity(vrm_arm):
     action = vrm_arm.animation_data.action if vrm_arm.animation_data else None
     if not action:
@@ -702,6 +766,7 @@ def main():
     # 4. 後処理
     print("Post-processing...")
     fix_quaternion_continuity(vrm_arm)
+    precise_sole_grounding(vrm_arm, frame_start, frame_end, foot_contact_state)
 
     bvh_arm.hide_viewport = True
     bvh_arm.hide_render = True
