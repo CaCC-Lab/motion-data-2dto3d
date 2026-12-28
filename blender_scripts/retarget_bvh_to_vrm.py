@@ -62,7 +62,10 @@ def clear_scene():
 
 
 def import_bvh(path: str):
-    bpy.ops.import_anim.bvh(filepath=path, use_fps_scale=True)
+    scene = bpy.context.scene
+    scene.render.fps = 25
+    scene.render.fps_base = 1.0
+    bpy.ops.import_anim.bvh(filepath=path, use_fps_scale=False)
     for obj in bpy.context.scene.objects:
         if obj.type == "ARMATURE" and "bvh" in obj.name.lower():
             return obj
