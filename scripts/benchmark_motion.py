@@ -174,12 +174,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--root-motion-scale", type=float, default=2.5)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--device", default=None, help="auto/cpu/cuda/cuda:N（省略時は環境デフォルト）")
-    parser.add_argument(
+    strict_group = parser.add_mutually_exclusive_group()
+    strict_group.add_argument(
         "--strict",
-        action=argparse.BooleanOptionalAction,
-        default=None,
+        dest="strict",
+        action="store_true",
         help="モデル未ロード時に失敗させる（省略時は環境デフォルト）",
     )
+    strict_group.add_argument(
+        "--no-strict",
+        dest="strict",
+        action="store_false",
+        help="モデル未ロード時にスタブへのフォールバックを許可する",
+    )
+    parser.set_defaults(strict=None)
     parser.add_argument(
         "--keep-bvh",
         action="store_true",

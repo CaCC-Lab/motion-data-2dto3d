@@ -217,13 +217,20 @@ class PoseEstimator:
 
         from mmpose.evaluation.functional import nms
 
-        detection_results = detector(
-            frames,
-            batch_size=batch_size,
-            return_datasamples=True,
-            no_save_pred=True,
-            no_save_vis=True,
-        )["predictions"]
+        try:
+            detection_results = detector(
+                frames,
+                batch_size=batch_size,
+                return_datasamples=True,
+            )["predictions"]
+        except ValueError as exc:
+            if "return_datasamples" not in str(exc):
+                raise
+            detection_results = detector(
+                frames,
+                batch_size=batch_size,
+                return_datasample=True,
+            )["predictions"]
         if len(detection_results) != len(frames):
             raise RuntimeError(
                 f"Detection result count mismatch: {len(detection_results)} != {len(frames)}"
