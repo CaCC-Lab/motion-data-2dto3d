@@ -795,6 +795,14 @@ def main():
     fix_quaternion_continuity(vrm_arm)
     precise_sole_grounding(vrm_arm, frame_start, frame_end, foot_contact_state)
 
+    # 髪などの二次運動系フック（リターゲット後のキーへ追従して生成）
+    deformation_hooks.apply_deformation_hooks(
+        vrm_arm,
+        args.deformation_hooks,
+        phase="post",
+        context={"vrm_path": args.vrm, "frame_start": frame_start, "frame_end": frame_end},
+    )
+
     bvh_arm.hide_viewport = True
     bvh_arm.hide_render = True
     bpy.context.scene.frame_start = frame_start
