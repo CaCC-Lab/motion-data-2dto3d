@@ -32,6 +32,7 @@ from video_motion_extraction.models import (
     Motion3DFrame,
     Pose2DSequence,
 )
+from video_motion_extraction.pose_refinement import refine_positions_reprojection
 from video_motion_extraction.quaternion_utils import estimate_pelvis_rotation, positions_to_quaternions
 from video_motion_extraction.validators import validate_output_path
 from video_motion_extraction.videopose3d_model import load_videopose3d_model
@@ -489,6 +490,31 @@ class Converter3D:
             y_min_post = np.min(positions_3d[:, :, 1])
             if y_min_post < 0:
                 positions_3d[:, :, 1] -= y_min_post
+
+        # 5.6. 2D再投影整合・骨長/時間連続性・深度低複雑度事前による最適化精製
+        # VideoPose3D単体の出力は深度方向に自由度を持ち、画像平面の姿勢とも
+        # 数十ピクセル単位で乖離することがある。フレーム固有の決め打ちを避け、
+        # 全フレーム共通の弱透視カメラと時間一定骨長でCPU最適化する。
+        if self._config.reprojection_refine:
+            confidence = np.stack([f.confidence for f in pose_2d.frames], axis=0)
+            refinement = refine_positions_reprojection(
+                positions_3d,
+                kps_2d,
+                confidence,
+                res_w,
+                res_h,
+            )
+            positions_3d = refinement.positions.astype(np.float64)
+            logger.step(
+                "reprojection_pose_refinement",
+                context={
+                    "success": refinement.optimizer_success,
+                    "iterations": refinement.iterations,
+                    "weighted_rms_px": round(refinement.metrics["weighted_rms_px"], 3),
+                    "mean_absolute_delta": round(refinement.metrics["mean_absolute_delta"], 4),
+                },
+                ai_todo=["verify_visual_quality"],
+            )
 
         # 6. クォータニオン回転計算
         motion_frames: List[Motion3DFrame] = []

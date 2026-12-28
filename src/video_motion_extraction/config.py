@@ -39,6 +39,7 @@ class Converter3DConfig:
     smooth_3d_sigma: float = 1.0        # ガウシアンスムージングσ (0=無効)
     confidence_filter: bool = True       # 低信頼度2Dフレームのフィルタリング
     root_motion_scale: float = 2.5      # 2Dルートモーションの視差圧縮補正係数 (0.1〜10.0)
+    reprojection_refine: bool = True    # 2D再投影・骨長・時間連続性によるCPU最適化精製
 
     def __post_init__(self) -> None:
         if not 0.1 <= self.root_motion_scale <= 10.0:
