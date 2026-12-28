@@ -46,24 +46,14 @@ def select_upper_cloth_vertices(obj, z_min=1.30, z_full=1.42):
     weights = {}
     for index in candidates:
         co = obj.data.vertices[index].co
-        if co.z < z_min:
-            continue
-        height_weight = min(1.0, (co.z - z_min) / max(1e-6, z_full - z_min))
-        # 襟中央と肩口近傍を強く、袖の遠位へいくほど弱くする。
-        lateral = abs(co.x)
-        if lateral <= 0.24:
-            lateral_weight = 1.0
-        elif lateral <= 0.48:
-            lateral_weight = 0.75
-        else:
-            lateral_weight = 0.30
-        weight = height_weight * lateral_weight
-        if weight > 0.01:
-            weights[index] = weight
+        if co.z >= z_min:
+            # 薄い多層衣装では fractional weight が部分平滑化の段差を作るため、
+            # 領域内は一律1.0とし、モディファイアの boundary pin で外縁を固定する。
+            weights[index] = 1.0
     return weights
 
 
-def add_corrective_shoulder_smooth(obj, vertex_weights, factor=0.55, iterations=4):
+def add_corrective_shoulder_smooth(obj, vertex_weights, factor=1.0, iterations=8):
     """襟・肩口限定の Corrective Smooth を Armature 後段へ追加する."""
     if not vertex_weights:
         return 0
@@ -81,6 +71,10 @@ def add_corrective_shoulder_smooth(obj, vertex_weights, factor=0.55, iterations=
     mod.factor = factor
     mod.iterations = iterations
     mod.smooth_type = "LENGTH_WEIGHTED"
+    # 多層の薄い衣装ではレスト形状への復元項が襟をつぶすため、平滑化項だけを使う。
+    # 選択境界も固定し、補正境界に新しい折れ目を作らない。
+    mod.use_only_smooth = True
+    mod.use_pin_boundary = True
     return len(vertex_weights)
 
 
@@ -88,8 +82,8 @@ def apply_vroid_cloth_shoulder_hook(vrm_arm):
     """VRoid 上衣の襟・右肩口の裂け/陥没を実行時補正する.
 
     位置データ由来の腕ツイストでは肩口の布が上半身と腕へ強く引っ張られ、
-    細長い三角形の裂けが出る。Corrective Smooth は変形後の体積つぶれを
-    レスト形状へ戻す手法なので、骨格回転や関節位置を変えずに補正できる。
+    細長い三角形の裂けが出る。Corrective Smooth の平滑化項を襟・肩口へ
+    限定適用し、骨格回転や関節位置を変えずに鋭い折れを緩和する。
     """
     affected = 0
     for obj in _mesh_objects_for_armature(vrm_arm):
