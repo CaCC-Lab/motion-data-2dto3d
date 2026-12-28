@@ -261,6 +261,21 @@ def compute_limb_rotation(vrm_arm, bone_name, target_world_dir, plane_normal_wor
     sin_t = pr.cross(pd).dot(axis)
     twist = math.atan2(sin_t, cos_t)
 
+    # 解剖学的関節可動域でクランプする。
+    # 位置データ由来の屈曲平面法線が要求するツイストは、肩の回り込み局面で
+    # 人間の肩軸回旋可動域(±90°程度)を大きく超える±130°超に達し、
+    # VRMスキニングが崩壊して肩口の陥没変形を引き起こす(f90-100実測)。
+    # 関節位置・方向は q_base で完全に決まりツイストに依存しないため、
+    # ツイストを解剖学的可動域に制限しても方向忠実度は不変。
+    if "UpperArm" in bone_name or "LowerArm" in bone_name:
+        lim = math.radians(85.0)
+    elif "UpperLeg" in bone_name or "LowerLeg" in bone_name:
+        lim = math.radians(60.0)
+    else:
+        lim = None
+    if lim is not None:
+        twist = max(-lim, min(lim, twist))
+
     return q_base @ Quaternion(c_local, twist)
 
 
