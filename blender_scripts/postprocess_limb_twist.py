@@ -32,6 +32,8 @@ def main():
     glb_in, bvh_path, glb_out = argv[0], argv[1], argv[2]
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.render.fps = 25
+    bpy.context.scene.render.fps_base = 1.0
     bpy.ops.import_scene.gltf(filepath=glb_in)
     arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     scene = bpy.context.scene
