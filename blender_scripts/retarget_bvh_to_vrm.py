@@ -499,6 +499,14 @@ def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int, hip_scale: float
                 # 過補正を防ぐため補正量は上下限で制限し、跳躍を避けて滑らかに
                 corr = max(-0.25, min(0.25, err))
                 delta.z -= corr
+                # 足ごとの接地遷移でアンカーをリセットする。
+                # 左右の踏み替えで非接地期間を挟まない場合、以前の固定点が
+                # 残り続けて大きな水平補正（スパイク）を生むため、各足が
+                # 非接地→接地へ遷移した時点で必ずアンカーを張り直す。
+                prev_c = foot_contact_state.get("contact", {}).get(frame - 1, {})
+                for side in ("l", "r"):
+                    if cflags.get(side) and not prev_c.get(side):
+                        foot_contact_state["anchors"].pop(side, None)
                 # 水平ピン留め（foot sliding対策）:
                 # 接地開始時の足首XYをアンカーとし、接地中はアンカーからの
                 # ずれ分だけHips水平を戻す。補正は±20cmに制限。
@@ -643,27 +651,28 @@ def precise_sole_grounding(vrm_arm, frame_start, frame_end, foot_contact_state):
     meshes = [o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices) > 0]
     if not meshes:
         return
-    vg_names = ("Foot", "Toes", "LowerLeg")
-    cache = []
-    for obj in meshes:
-        idxs = []
-        for suffix in vg_names:
-            for vg in obj.vertex_groups:
-                if vg.name.startswith("J_Bip_") and vg.name.endswith(suffix):
-                    idxs.append(vg.index)
-        if not idxs:
-            continue
-        sel = []
-        for v in obj.data.vertices:
-            w = 0.0
-            for g in v.groups:
-                if g.group in idxs:
-                    w = max(w, g.weight)
-            if w > 0.3:
-                sel.append(v.index)
-        if sel:
-            cache.append((obj, sel))
-    if not cache:
+    cache = {"l": [], "r": []}
+    for side, prefix in (("l", "J_Bip_L_"), ("r", "J_Bip_R_")):
+        vg_suffixes = ("Foot", "Toes", "LowerLeg")
+        for obj in meshes:
+            idxs = []
+            for suffix in vg_suffixes:
+                for vg in obj.vertex_groups:
+                    if vg.name.startswith(prefix) and vg.name.endswith(suffix):
+                        idxs.append(vg.index)
+            if not idxs:
+                continue
+            sel = []
+            for v in obj.data.vertices:
+                w = 0.0
+                for g in v.groups:
+                    if g.group in idxs:
+                        w = max(w, g.weight)
+                if w > 0.3:
+                    sel.append(v.index)
+            if sel:
+                cache[side].append((obj, sel))
+    if not cache["l"] and not cache["r"]:
         print("  Sole grounding: no foot-weighted vertices found, skipped")
         return
     target = 0.005
@@ -672,24 +681,32 @@ def precise_sole_grounding(vrm_arm, frame_start, frame_end, foot_contact_state):
         bpy.context.scene.frame_set(frame)
         deps = bpy.context.evaluated_depsgraph_get()
         deps.update()
+        # Z決定経路の切り分け結果:
+        # 支持脚のみでZを決めると遊脚が床を割るデータ誤差局面で貫通が
+        # 残存する（実測: A 52f/-0.075m・B 23f/-0.031m）。垂直Hipsシフトは
+        # 全身を動かすため両足を同時には独立補正できず、物理的に不可能な
+        # 貫通の防止を優先して両足の最下端で監視する。支持脚が低い通常の
+        # 接地相では両者は一致するため、この選択は支持脚接地と矛盾しない。
+        use_sides = ["l", "r"]
         low = None
-        for obj, sel in cache:
-            ev = obj.evaluated_get(deps)
-            me = ev.to_mesh()
-            n = len(me.vertices)
-            if n == 0:
-                continue
-            co = np.empty(n * 3)
-            me.vertices.foreach_get("co", co)
-            co = co.reshape(-1, 3)
-            sel2 = [i for i in sel if i < n]
-            if not sel2:
-                continue
-            mw = np.array(ev.matrix_world)
-            pts = (co[sel2] @ mw[:3, :3].T) + mw[:3, 3]
-            z = float(pts[:, 2].min())
-            low = z if low is None else min(low, z)
-            ev.to_mesh_clear()
+        for side in use_sides:
+            for obj, sel in cache[side]:
+                ev = obj.evaluated_get(deps)
+                me = ev.to_mesh()
+                n = len(me.vertices)
+                if n == 0:
+                    continue
+                co = np.empty(n * 3)
+                me.vertices.foreach_get("co", co)
+                co = co.reshape(-1, 3)
+                sel2 = [i for i in sel if i < n]
+                if not sel2:
+                    continue
+                mw = np.array(ev.matrix_world)
+                pts = (co[sel2] @ mw[:3, :3].T) + mw[:3, 3]
+                z = float(pts[:, 2].min())
+                low = z if low is None else min(low, z)
+                ev.to_mesh_clear()
         if low is None:
             continue
         # 接地相では靴底をtarget(5mm)へ精密接地し、非接地相でも貫通
