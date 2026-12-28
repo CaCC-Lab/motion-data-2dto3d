@@ -179,7 +179,7 @@ def set_bone_rot(vrm_arm, bone_name, quat, frame):
         bone.keyframe_insert(data_path="rotation_quaternion", frame=frame)
 
 
-def compute_limb_rotation(vrm_arm, bone_name, target_world_dir, plane_normal_world=None):
+def compute_limb_rotation(vrm_arm, bone_name, target_world_dir, plane_normal_world=None, prev_twist=None):
     """四肢ボーンのローカル回転を計算.
 
     parent_posed @ rest_offset の逆で方向をローカル変換し、
@@ -261,12 +261,25 @@ def compute_limb_rotation(vrm_arm, bone_name, target_world_dir, plane_normal_wor
     sin_t = pr.cross(pd).dot(axis)
     twist = math.atan2(sin_t, cos_t)
 
-    # 解剖学的関節可動域でクランプする。
-    # 位置データ由来の屈曲平面法線が要求するツイストは、肩の回り込み局面で
-    # 人間の肩軸回旋可動域(±90°程度)を大きく超える±130°超に達し、
-    # VRMスキニングが崩壊して肩口の陥没変形を引き起こす(f90-100実測)。
-    # 関節位置・方向は q_base で完全に決まりツイストに依存しないため、
-    # ツイストを解剖学的可動域に制限しても方向忠実度は不変。
+    # ツイストの再設計: 位置データはボーン軸まわりのツイストを原理的に観測できない
+    # （関節位置はツイスト非依存）。平面法線による要求は肩回り込み局面で±130-170°と
+    # 人間の可動域を大きく超え、法線の符号反転でフレーム間±360°級に跳ぶ（実測）。
+    # そこで観測不能な自由度として以下を適用する:
+    #   1. 連続アンラップ: 前フレームとの差が最小となる±2π同値を選ぶ
+    #   2. レート制限: 生理的な最大角速度(25°/frame@25fps=625°/s)を超える変化を追従しない
+    #   3. 解剖学的可動域クランプ（腕±85°・脚±60°）
+    # これにより法線ノイズへの過追従（スキニング崩壊の主因）を除去しつつ、
+    # 可動域内の真のねじり変化には追随する。方向忠実度はツイスト非依存で不変。
+    if prev_twist is not None and bone_name in prev_twist:
+        p = prev_twist[bone_name]
+        while twist - p > math.pi:
+            twist -= 2.0 * math.pi
+        while twist - p < -math.pi:
+            twist += 2.0 * math.pi
+        max_rate = math.radians(25.0)
+        delta = max(-max_rate, min(max_rate, twist - p))
+        twist = p + delta
+
     if "UpperArm" in bone_name or "LowerArm" in bone_name:
         lim = math.radians(85.0)
     elif "UpperLeg" in bone_name or "LowerLeg" in bone_name:
@@ -275,6 +288,9 @@ def compute_limb_rotation(vrm_arm, bone_name, target_world_dir, plane_normal_wor
         lim = None
     if lim is not None:
         twist = max(-lim, min(lim, twist))
+
+    if prev_twist is not None:
+        prev_twist[bone_name] = twist
 
     return q_base @ Quaternion(c_local, twist)
 
@@ -424,7 +440,7 @@ def compute_face_rotation(vrm_arm, face_world_dir, rest_face=None):
     return f_local.rotation_difference(local_target)
 
 
-def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int, hip_scale: float = 1.0, rest_face=None):
+def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int, hip_scale: float = 1.0, rest_face=None, twist_state=None, foot_contact_state=None):
     """1フレーム分のリターゲティング."""
     pos = get_bvh_positions(bvh_arm, frame)
 
@@ -435,6 +451,26 @@ def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int, hip_scale: float
     # Hips位置: BVH位置 - VRMレスト位置 = 差分
     if "Hip" in pos:
         delta = pos["Hip"] * hip_scale - hips_rest_pos
+        # 接地補正（簡易フットコンタクトIK）:
+        # データ上の低い方の足が接地帯（クリップ最小高さ+6cm以内）にあるとき、
+        # アバターの足関節ボーン高さがレスト足首高さに一致するようHipsの垂直を調整する。
+        # 方向ベースリターゲットでは股関節絶対高と脚長の不整合で足底が常時浮遊するため、
+        # 接地局面に限りアンカー脚を床へ一致させる標準的なフットコンタクト処理。
+        if foot_contact_state is not None and "LFoot" in pos and "RFoot" in pos:
+            low_data = min(pos["LFoot"].z, pos["RFoot"].z)
+            contact = low_data <= foot_contact_state["data_floor"] + 0.20
+            if contact:
+                delta0 = delta.copy()
+                vrm_arm.location = delta0
+                update_pose()
+                lf = (vrm_arm.matrix_world @ vrm_arm.pose.bones["J_Bip_L_Foot"].head).z
+                rf = (vrm_arm.matrix_world @ vrm_arm.pose.bones["J_Bip_R_Foot"].head).z
+                low_av = min(lf, rf)
+                ankle = foot_contact_state["rest_ankle_z"]
+                err = low_av - (ankle + 0.055)
+                # 過補正を防ぐため補正量は上下限で制限し、跳躍を避けて滑らかに
+                corr = max(-0.25, min(0.25, err))
+                delta.z -= corr
         vrm_arm.location = delta
         vrm_arm.keyframe_insert(data_path="location", frame=frame)
 
@@ -510,7 +546,7 @@ def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int, hip_scale: float
         d = direction(pos, parent_j, child_j)
         if d:
             n = plane_normal(pos, parent_j, child_j, grandchild_j)
-            rot = compute_limb_rotation(vrm_arm, bone_name, d, n)
+            rot = compute_limb_rotation(vrm_arm, bone_name, d, n, twist_state)
             set_bone_rot(vrm_arm, bone_name, rot, frame)
 
     update_pose()
@@ -526,7 +562,7 @@ def retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame: int, hip_scale: float
         if d:
             # 下位骨格も同じ屈曲平面にあるので、法線は上位と同じものを使う
             n = plane_normal(pos, grandparent_j, parent_j, child_j)
-            rot = compute_limb_rotation(vrm_arm, bone_name, d, n)
+            rot = compute_limb_rotation(vrm_arm, bone_name, d, n, twist_state)
             set_bone_rot(vrm_arm, bone_name, rot, frame)
 
     update_pose()
@@ -633,10 +669,32 @@ def main():
     print(f"  Hip scale: {hip_scale:.3f} (avatar rest {hips_rest_pos.z:.3f} / data ref {data_hip_ref:.3f})")
     rest_face = measure_rest_face_direction(args.vrm)
 
+    twist_state = {}
+
+    # 接地状態の準備: データの足最小高さ(クリップ全体)とレスト足首高さ
+    foot_zmin = None
+    for f in range(frame_start, frame_end + 1, 5):
+        p = get_bvh_positions(bvh_arm, f)
+        if "LFoot" in p and "RFoot" in p:
+            z = min(p["LFoot"].z, p["RFoot"].z)
+            foot_zmin = z if foot_zmin is None else min(foot_zmin, z)
+    lf_bone = vrm_arm.data.bones.get("J_Bip_L_Foot")
+    rf_bone = vrm_arm.data.bones.get("J_Bip_R_Foot")
+    rest_ankle = None
+    if lf_bone is not None and rf_bone is not None:
+        rest_ankle = min(
+            (vrm_arm.matrix_world @ lf_bone.head_local).z,
+            (vrm_arm.matrix_world @ rf_bone.head_local).z,
+        )
+    foot_contact_state = None
+    if foot_zmin is not None and rest_ankle is not None:
+        foot_contact_state = {"data_floor": foot_zmin * hip_scale, "rest_ankle_z": rest_ankle}
+        print(f"  Foot contact: data floor {foot_zmin * hip_scale:.3f}, rest ankle {rest_ankle:.3f}")
+
     # 3. リターゲティング
     print("Retargeting...")
     for frame in range(frame_start, frame_end + 1):
-        retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame, hip_scale, rest_face)
+        retarget_frame(bvh_arm, vrm_arm, hips_rest_pos, frame, hip_scale, rest_face, twist_state, foot_contact_state)
         if (frame - frame_start) % 50 == 0:
             print(f"  {(frame - frame_start) / total_frames * 100:.0f}% (frame {frame})")
     print("  100%")
